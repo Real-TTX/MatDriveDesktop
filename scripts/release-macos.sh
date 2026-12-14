@@ -204,6 +204,13 @@ sign() { # sign <path> [entitlements] [identifier]
   codesign "${args[@]}" "$1"
 }
 
+sign_all() { # sign_all <path> … – no entitlements, no identifier of their own
+  local args=(--force --options runtime --sign "$identity")
+  if [ "$adhoc" = 1 ]; then args+=(--timestamp=none); else args+=(--timestamp); fi
+  codesign "${args[@]}" "$@" 2>&1 | grep -v ': replacing existing signature$' >&2 || true
+  codesign --verify "$1"
+}
+
 notarize() { # notarize <zip|dmg>
   local file=$1 result id status
   result=$(xcrun notarytool submit "$file" --key "$key" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --wait --output-format plist 2>"$log/notary.err") || true
@@ -254,15 +261,23 @@ release_one() {
   /usr/libexec/PlistBuddy -c 'Print :NSLocalNetworkUsageDescription' "$plist" >/dev/null 2>&1 \
     || /usr/libexec/PlistBuddy -c 'Add :NSLocalNetworkUsageDescription string MatDrive verbindet sich mit deinem MatDrive- oder MatCloud-Server, auch wenn er in deinem Netzwerk steht.' "$plist"
 
-  # inside out: the extension, the helper, every other Mach-O of the .NET publish, then the app with the main binary
+  # inside out: the extension, the helper, every other file of the .NET publish, then the app with the main binary
   xattr -cr "$app"
   sign "$app/Contents/PlugIns/MatDriveFileProvider.appex" "$work/extension.entitlements"
   sign "$app/Contents/MacOS/matdrive-fpctl" "$work/fpctl.entitlements" info.schmoldt.matdrive.desktop.fpctl
+  local plain=()
   while IFS= read -r -d '' file; do
     [ "$file" = "$exe" ] && continue
     case "$file" in "$app/Contents/MacOS/matdrive-fpctl"|"$app/Contents/PlugIns/"*) continue ;; esac
-    if file -b "$file" | grep -q 'Mach-O'; then sign "$file"; fi
+    # Mach-O anywhere; and every file in Contents/MacOS, where the .NET publish puts its DLLs and JSON too: codesign treats that folder as code and
+    # signs a file that is not Mach-O in its extended attributes (ditto, zip from ditto and the dmg keep them)
+    case "$file" in
+      "$app/Contents/MacOS/"*) plain+=("$file") ;;
+      *) if file -b "$file" | grep -q "Mach-O"; then plain+=("$file"); fi ;;
+    esac
   done < <(find "$app/Contents" -type f -print0)
+  # one codesign call for all of them (hundreds of files: one timestamp round trip each otherwise)
+  [ ${#plain[@]} -gt 0 ] && sign_all "${plain[@]}"
   sign "$app" "$work/app.entitlements"
   codesign --verify --deep --strict "$app"
 
