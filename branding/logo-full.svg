@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 40" width="160" height="40" role="img" aria-label="MatDrive">
+  <svg x="2" y="2" width="36" height="36" viewBox="16 16 224 224">
+    <defs>
+    <linearGradient id="mk-tile" x1="0" y1="0" x2="0.55" y2="1">
+    <stop offset="0" stop-color="#AF5FDB"/>
+    <stop offset="1" stop-color="#7A0B94"/>
+    </linearGradient>
+    <linearGradient id="mk-paper" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#FFFFFF"/>
+    <stop offset="1" stop-color="#F9EAFE"/>
+    </linearGradient>
+    <filter id="mk-lift" x="-25%" y="-25%" width="150%" height="160%">
+    <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#2A0035" flood-opacity="0.4"/>
+    </filter>
+    </defs>
+    <rect x="16" y="16" width="224" height="224" rx="52" fill="url(#mk-tile)"/>
+    <path d="M50 74Q50 58 66 58H104Q112 58 117 64L126 76H190Q206 76 206 92V182Q206 198 190 198H66Q50 198 50 182Z" fill="url(#mk-paper)" filter="url(#mk-lift)"/>
+    <rect x="50" y="94" width="156" height="6" fill="#6B0383" fill-opacity="0.22"/>
+    <rect x="74" y="122" width="108" height="14" rx="7" fill="#6B0383" fill-opacity="0.22"/>
+    <rect x="74" y="154" width="66" height="14" rx="7" fill="#6B0383" fill-opacity="0.72"/>
+    <circle cx="170" cy="161" r="11" fill="#6B0383"/>
+  </svg>
+  <text x="48" y="28.5" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="22" font-weight="700" letter-spacing="-0.4" fill="#1F1E1B">Mat<tspan fill="#8E24AA">Drive</tspan></text>
+</svg>

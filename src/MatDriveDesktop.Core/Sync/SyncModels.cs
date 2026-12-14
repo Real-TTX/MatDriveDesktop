@@ -1,0 +1,146 @@
+using MatCloud.Contract.Drive;
+
+namespace MatDriveDesktop.Core.Sync;
+
+public enum EntryKind
+{
+    Folder = 1,
+    File = 2,
+}
+
+/// <summary>
+/// An item of the local side as a scan sees it. <see cref="Path"/> is relative to the sync folder, with '/' and in Unicode NFC. <see cref="Mtime"/> = the last write
+/// time in UTC ticks. <see cref="IsPlaceholder"/>: the bytes are not on this computer (Windows files on demand: a dehydrated placeholder) – never uploaded.
+/// </summary>
+public sealed record LocalEntry(string Path, EntryKind Kind, long Size, long Mtime, bool IsPlaceholder = false);
+
+/// <summary>An item of the server as the feed or the listing said (the mirror of the server in the state database).</summary>
+public sealed record RemoteNode(long Id, long? ParentId, EntryKind Kind, string Name, long Size, string? ETag, string? Sha256, DateTimeOffset Modified, string? ModifiedBy)
+{
+    public static RemoteNode From(DriveItem item) => new(item.Id, item.ParentId, item.Kind == DriveItemKind.Folder ? EntryKind.Folder : EntryKind.File, item.Name,
+        item.Size, item.ETag, item.Sha256, item.ModifiedAt, item.ModifiedBy);
+}
+
+/// <summary>The state of an item in the state database.</summary>
+public enum ItemState
+{
+    Synced = 0,
+
+    /// <summary>Windows files on demand: the item is a placeholder, its bytes are on the server only.</summary>
+    Placeholder = 1,
+
+    Conflict = 2,
+    Error = 3,
+}
+
+/// <summary>
+/// The base of the three-way comparison: the last state both sides agreed on – the server's (<see cref="ETag"/>, <see cref="Sha256"/>, <see cref="Size"/>) and this
+/// computer's (<see cref="LocalMtime"/>, <see cref="LocalSize"/>) – and where the item lies (<see cref="Path"/>).
+/// </summary>
+public sealed record BaseEntry(
+    long Id,
+    long? ParentId,
+    EntryKind Kind,
+    string Name,
+    string Path,
+    string? ETag,
+    string? Sha256,
+    DateTimeOffset RemoteModified,
+    long Size,
+    long LocalMtime,
+    long LocalSize,
+    ItemState State = ItemState.Synced);
+
+/// <summary>A file of the server that the local side should have (<see cref="ILocalReplica.PutFileAsync"/>).</summary>
+public sealed record RemoteFile(long Id, string Name, long Size, string? ETag, string? Sha256, DateTimeOffset Modified);
+
+/// <summary>A change the watcher saw (<see cref="OldPath"/> with a rename).</summary>
+public sealed record LocalChange(string Path, string? OldPath = null);
+
+/// <summary>The bytes of a remote file, from an offset on (a range request).</summary>
+public interface IRemoteContent
+{
+    Task<Drive.DownloadResult> CopyToAsync(Stream destination, long offset, IProgress<long>? progress, CancellationToken ct);
+}
+
+/// <summary>The local file changed while a download was on its way: the engine keeps it as a conflict copy.</summary>
+public sealed class LocalChangedException(string path) : IOException($"{path} wurde während der Übertragung geändert.")
+{
+    public string Path { get; } = path;
+}
+
+/// <summary>What the engine does right now (the tray, the overview).</summary>
+public enum SyncState
+{
+    /// <summary>Not signed in.</summary>
+    SignedOut,
+
+    /// <summary>Starting: the first listing.</summary>
+    Starting,
+
+    UpToDate,
+    Syncing,
+    Paused,
+
+    /// <summary>The server cannot be reached.</summary>
+    Offline,
+
+    /// <summary>Something needs the person: items that failed, a full drive, a mass delete waiting for an answer.</summary>
+    Error,
+}
+
+/// <summary>The state with its words, what is on its way and the space of the account.</summary>
+public sealed record SyncStatus(SyncState State, string Message)
+{
+    public int Pending { get; init; }
+
+    public IReadOnlyList<TransferProgress> Transfers { get; init; } = [];
+
+    public DateTimeOffset? LastSync { get; init; }
+
+    public long? UsedBytes { get; init; }
+
+    public long? QuotaBytes { get; init; }
+
+    public int ErrorCount { get; init; }
+
+    /// <summary>The mass-delete guard waits for an answer.</summary>
+    public MassDeletePrompt? MassDelete { get; init; }
+
+    /// <summary>The server has no change feed (an older server): a listing every 5 minutes.</summary>
+    public bool HasNoFeed { get; init; }
+}
+
+public enum TransferDirection
+{
+    Upload,
+    Download,
+}
+
+/// <summary>A transfer on its way.</summary>
+public sealed record TransferProgress(string Path, TransferDirection Direction, long Size, long Done);
+
+public enum ActivityKind
+{
+    Downloaded,
+    Uploaded,
+    Created,
+    Moved,
+    DeletedHere,
+    DeletedThere,
+    Conflict,
+    Error,
+    Info,
+}
+
+/// <summary>A line of "Aktivität".</summary>
+public sealed record ActivityEntry(DateTimeOffset Time, ActivityKind Kind, string Path, string Message)
+{
+    public bool IsError => Kind == ActivityKind.Error;
+}
+
+/// <summary>More deletions than the guard allows wait for the person: <see cref="Local"/> on this computer (to the trash on the server), <see cref="Remote"/> elsewhere.</summary>
+public sealed record MassDeletePrompt(int Local, int Remote, IReadOnlyList<string> Examples)
+{
+    public int Total => Local + Remote;
+}

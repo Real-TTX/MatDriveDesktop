@@ -1,0 +1,225 @@
+using System.Diagnostics;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Avalonia.Threading;
+using MatCloud.Contract;
+using MatCloud.Contract.Drive;
+using MatDriveDesktop.Core.Business;
+using MatDriveDesktop.Core.Drive;
+using MatDriveDesktop.Core.Infrastructure;
+using MatDriveDesktop.Core.Models;
+using MatDriveDesktop.Core.Sync;
+
+namespace MatDriveDesktop;
+
+/// <summary>
+/// "MatDrive.exe --self-test &lt;report file&gt;": the published program checks itself – everything trimming or single-file packaging could break silently: JSON of
+/// the settings, the update manifest and the drive API (items, the feed, enums by name), SQLite (the state database), the local side of the sync (scan, SHA-256, a
+/// download through a .matdrive-part file replaced at once), the protected token store, Windows shortcuts (COM) and the windows of the app. It runs in a fresh
+/// temporary data folder (Program sets it), writes a report and ends with exit code 0 (all passed) or 1. CI runs it on every Windows build.
+/// </summary>
+internal static class SelfTest
+{
+    public const string Argument = "--self-test";
+
+    public static async Task<int> RunAsync(string reportPath)
+    {
+        var report = new StringBuilder($"MatDrive {AppInfo.Version} self test, data folder {AppPaths.DataDirectory}{Environment.NewLine}");
+        var failures = 0;
+        TokenStore.UseMemoryForTests(true);
+
+        async Task Check(string name, Func<Task<string>> check)
+        {
+            var watch = Stopwatch.StartNew();
+            try
+            {
+                var note = await check();
+                report.AppendLine($"ok    {name} ({watch.ElapsedMilliseconds} ms){(note.Length > 0 ? " – " + note : "")}");
+            }
+            catch (Exception exception)
+            {
+                failures++;
+                report.AppendLine($"FAIL  {name}: {exception}");
+            }
+        }
+
+        await Check("settings (JSON)", () =>
+        {
+            SettingsService.Update(settings => settings with { Theme = ThemeChoice.Dark, UploadLimitKilobytes = 512 });
+            SettingsStore.Reset();
+            var read = SettingsService.Get();
+            Ensure(read is { Theme: ThemeChoice.Dark, UploadLimitKilobytes: 512 }, "settings did not survive a save");
+            SettingsService.Update(settings => settings with { Theme = ThemeChoice.System, UploadLimitKilobytes = 0 });
+            return Task.FromResult("");
+        });
+
+        await Check("update manifest (JSON)", () =>
+        {
+            const string json = """{"version":"0.1.9-20261215","channel":"release","buildNumber":9,"setup":"MatDriveSetup.exe","sha256":"AB","packages":{"win-x64":{"file":"MatDriveSetup.exe","sha256":"AB"}}}""";
+            var manifest = new HttpResponseMessage { Content = new StringContent(json, Encoding.UTF8, "application/json") }.Content
+                .ReadFromJsonAsync<UpdateManifest>().GetAwaiter().GetResult();
+            Ensure(manifest is { BuildNumber: 9 } && UpdateService.PackageFor(manifest, "win-x64")?.File == "MatDriveSetup.exe", "manifest not read");
+            return Task.FromResult("");
+        });
+
+        await Check("drive API (JSON: items, the feed, enums by name)", () =>
+        {
+            const string json = """
+                {"cursor":"4711","hasMore":false,"reset":false,"changes":[
+                  {"id":12,"removed":false,"item":{"id":12,"parentId":null,"kind":"folder","name":"Projekte","size":0,"createdAt":"2026-12-14T10:00:00Z","modifiedAt":"2026-12-14T10:00:00Z"}},
+                  {"id":13,"removed":false,"item":{"id":13,"parentId":12,"kind":"File","name":"Plan.pdf","size":3,"etag":"\"77\"","sha256":"ab","createdAt":"2026-12-14T10:00:00Z","modifiedAt":"2026-12-14T10:00:00Z"}},
+                  {"id":14,"removed":true,"item":null}]}
+                """;
+            var page = JsonSerializer.Deserialize<DriveChangesPage>(json, DriveClient.Json);
+            Ensure(page is { Cursor: "4711", Changes.Count: 3 } && page.Changes[0].Item!.Kind == DriveItemKind.Folder && page.Changes[1].Item!.ETag == "\"77\"", "feed not read");
+            var body = JsonSerializer.Serialize(new DriveUploadRequest(10, 12, "a.txt"), DriveClient.Json);
+            Ensure(body.Contains("\"onConflict\":\"Fail\"", StringComparison.Ordinal), "enum not written by name");
+            Ensure(CloudApps.Find(CloudApps.Drive) is not null, "app id missing in the contract");
+            return Task.FromResult("");
+        });
+
+        await Check("state database (SQLite) and the local side (scan, SHA-256, download through a part file)", async () =>
+        {
+            var root = Path.Combine(AppPaths.DataDirectory, "self-test-folder");
+            using (var db = new StateDb(Path.Combine(AppPaths.DataDirectory, "self-test.db")))
+            {
+                db.ApplyRemote([new RemoteNode(1, null, EntryKind.File, "a.txt", 3, "\"1\"", null, DateTimeOffset.UtcNow, "Web")], [], cursor: "9");
+                db.SaveBase(new BaseEntry(1, null, EntryKind.File, "a.txt", "a.txt", "\"1\"", null, DateTimeOffset.UtcNow, 3, 1, 3));
+                Ensure(db.LoadRemote().Count == 1 && db.LoadBase()[1].Path == "a.txt" && db.GetMeta("Cursor") == "9", "state not read back");
+            }
+
+            using var replica = new FullSyncReplica(root, new SelfTestTrash());
+            var bytes = "MatDrive"u8.ToArray();
+            var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            var entry = await replica.PutFileAsync("Ordner/Datei.txt", new RemoteFile(1, "Datei.txt", bytes.Length, "\"5\"", sha, DateTimeOffset.UtcNow.AddHours(-1)),
+                new BytesContent(bytes), null, null, CancellationToken.None);
+            var scanned = replica.Scan((_, _) => false, (_, _) => { });
+            Ensure(entry.Size == bytes.Length && scanned.ContainsKey("Ordner/Datei.txt") && scanned.ContainsKey("Ordner"), "file not written or not scanned");
+            Ensure(await replica.HashAsync("Ordner/Datei.txt", CancellationToken.None) == sha, "SHA-256 differs");
+            return $"{scanned.Count} items";
+        });
+
+        await Check("install options (installer.json, arguments)", () =>
+        {
+            Ensure(InstallerOptions.Config is { Autostart.Default: true, DesktopShortcut: not null, AutomaticUpdates: not null }, "installer.json not read");
+            var request = InstallerOptions.Parse([InstallerOptions.QuietArgument, "--autostart=no", "--desktop-shortcut=yes"]);
+            Ensure(request is { Action: SetupAction.Install, Choices: { Autostart: false, DesktopShortcut: true } }, "arguments not read");
+            return Task.FromResult("");
+        });
+
+        await Check("token store", () =>
+        {
+            TokenStore.UseMemoryForTests(false);
+            try
+            {
+                var stored = TokenStore.Save("self-test", "geheim");
+                Ensure(TokenStore.Read("self-test", stored) == "geheim", "token not read back");
+                TokenStore.Delete("self-test");
+            }
+            finally
+            {
+                TokenStore.UseMemoryForTests(true);
+            }
+
+            return Task.FromResult("");
+        });
+
+        if (OperatingSystem.IsWindows())
+        {
+            await Check("shortcut (COM)", () =>
+            {
+                var link = Path.Combine(AppPaths.DataDirectory, "MatDrive.lnk");
+                Core.Platform.Windows.ShellLink.Write(link, App.ExecutablePath, AppPaths.DataDirectory, "Selbsttest", App.ExecutablePath);
+                Ensure(File.Exists(link) && new FileInfo(link).Length > 0, "no .lnk written");
+                return Task.FromResult("");
+            });
+        }
+
+        await Check("windows and bindings", async () =>
+        {
+            SampleData.SignIn(Path.Combine(AppPaths.DataDirectory, "self-test-folder"));
+            SyncService.SampleForSnapshots = SampleData.View();
+            try
+            {
+                var window = new MainWindow();
+                window.Show();
+                await Settle();
+                Ensure(window.OverviewPage.StateTile.Value.Length > 0, "the overview shows no state");
+                window.ShowActivity();
+                await Settle();
+                Ensure(window.ActivityPage.Table.Items.Count == SyncService.Activity.Count, "activity not listed");
+                window.ShowSelection();
+                await Settle();
+                Ensure(window.SelectionPage.Boxes.Count == SyncService.RemoteFolders().Count, "folders not listed");
+                window.ShowSettings(Pages.SettingsPage.AccountTab);
+                await Settle();
+                window.ShowAbout();
+                await Settle();
+                window.IsExiting = true;
+                window.Close();
+                using var mark = Tray.TrayIcon.Mark(template: false);
+                foreach (var state in Enum.GetValues<SyncState>())
+                {
+                    using var icon = Tray.TrayIcons.Draw(mark, state, template: false);
+                }
+            }
+            finally
+            {
+                SyncService.SampleForSnapshots = null;
+            }
+
+            return "";
+        });
+
+        await File.WriteAllTextAsync(reportPath, report.AppendLine(failures == 0 ? "PASSED" : $"FAILED ({failures})").ToString());
+
+        // The temporary data folder goes again (unless the report was written into it).
+        if (!Path.GetFullPath(reportPath).StartsWith(Path.GetFullPath(AppPaths.DataDirectory), StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+                Directory.Delete(AppPaths.DataDirectory, recursive: true);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        return failures == 0 ? 0 : 1;
+    }
+
+    private static void Ensure(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
+
+    private static async Task Settle()
+    {
+        for (var round = 0; round < 10; round++)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            await Task.Delay(30);
+        }
+    }
+
+    /// <summary>The self test never touches the system's trash.</summary>
+    private sealed class SelfTestTrash : IRecycleBin
+    {
+        public void Recycle(string fullPath) => throw new InvalidOperationException("the self test recycles nothing");
+    }
+
+    private sealed class BytesContent(byte[] bytes) : IRemoteContent
+    {
+        public async Task<DownloadResult> CopyToAsync(Stream destination, long offset, IProgress<long>? progress, CancellationToken ct)
+        {
+            await destination.WriteAsync(bytes.AsMemory((int)offset), ct);
+            return new DownloadResult("\"5\"", false, bytes.Length - offset);
+        }
+    }
+}

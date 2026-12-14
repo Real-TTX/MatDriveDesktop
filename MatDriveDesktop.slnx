@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MatDriveDesktop.Core/MatDriveDesktop.Core.csproj" />
+    <Project Path="src/MatDriveDesktop/MatDriveDesktop.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MatDriveDesktop.Tests/MatDriveDesktop.Tests.csproj" />
+  </Folder>
+</Solution>

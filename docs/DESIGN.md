@@ -48,8 +48,24 @@ What is synced: **My Drive** of the person (what `/api/v1/drive/items` lists fro
   number, date) kept 90 days; a cursor older than the oldest tombstone horizon answers `reset: true` with a fresh cursor: the client lists from `0` again and
   removes what it no longer sees.
 - Transactions commit out of order: the returned `cursor` never passes a change younger than a few seconds (those are delivered and delivered again next
-  time); the client applies changes idempotently (same id + ETag = nothing to do).
-- Items carry `parentId` (null = the top of My Drive), `kind` (`folder`/`file`), `name`, `size`, `etag`, `sha256`, `modifiedAt`, `modifiedBy`.
+  time); the client applies changes idempotently (same id + ETag + sha256 = nothing to do).
+- Items carry `parentId` (null = the top of My Drive), `kind` (`Folder`/`File`, enums by name as everywhere in the API), `name`, `size`, `eTag`, `sha256`,
+  `version`, `modifiedAt`, `modifiedBy` (the full `AppItem` / `DriveItem`; JSON camelCase, nulls left out except `"item": null` of a removed change).
+
+As built (MatDrive.Module 1.4.0, 14.12.2026) – what the client must know beyond the above:
+
+- **The cursor is an opaque string.** Mostly a number (`"4711"`); while the newest changes are younger than the settle time (5 s) it reads
+  `"settled:delivered"` (`"4711:4720"`). Store it as it is, send it back as it is (URL-encode it), never parse or compare it.
+- **Order:** changes come in the order of their numbers, not parents first: a child can arrive before its (new or renamed) parent, also across pages.
+  Keep items whose parent is unknown until `hasMore` is false, then place them; an item whose parent stays unknown is an error of the pass.
+- **Reset:** `{ "cursor": "0", "hasMore": true, "reset": true, "changes": [] }` – call again with `"0"`, mark everything known as unseen, apply the pages,
+  remove what was not seen when `hasMore` is false.
+- **`"0"` (or no cursor)** lists the live tree only; a later cursor (also `"0:<n>"`, a first listing that had not settled) also reports removed items, among them
+  ids the client never saw (ignore them).
+- **ETag alone is not enough:** saves that are merged into one version (WebDAV and editors within a few minutes) keep the version id (`eTag`) but change
+  `sha256`, `size` and `modifiedAt` – compare `sha256` too.
+- `limit`: 1 … 1000 (default 500). Wait `timeout`: 0 … 90 s (default 55, 0 = look once); the answer's `cursor` is the cursor the client sent. The wait also
+  answers `changed: true` once the young changes of the last page settled, so one more `changes` call moves the cursor on.
 
 ### Waiting for changes
 
@@ -64,7 +80,9 @@ cursor exists, else `{ "changed": false, … }` after the timeout. The server ch
 - The person signs in there (cookie, MatIdentity works) and confirms "MatDrive auf PC-TERMINAL verbinden"; MatDrive creates the app password
   "MatDrive · PC-TERMINAL" (replacing an older one of the same name).
 - `POST /api/v1/drive/device/poll` `{ "deviceCode" }` → 202 `{ "status": "pending" }` / 200 `{ "status": "done", "email", "name", "appPassword" }` (once) / 410 expired
-  / 403 refused.
+  / 403 refused (as built: 410 `{ "status": "expired", "message" }` also for an unknown or already fetched code, 403 `{ "status": "refused", "message" }`;
+  400 `{ "message" }` for a body that is no JSON). `interval` is 3 s; both routes are rate limited (40 requests a minute per address, then 429). The page
+  also takes the code typed by hand (`/Account/Apps/Link`, case and dash do not matter); *Account → App passwords* has a button "App verbinden".
 - `GET /api/v1/drive/info` (anonymous) → `{ "product": "MatDrive", "version", "deviceSignIn": true }` – lets the client tell a MatDrive from a MatCloud
   (a MatCloud answers `/api/v1/info` with its own shape; the client tries MatCloud first).
 

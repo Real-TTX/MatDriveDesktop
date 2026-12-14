@@ -1,0 +1,360 @@
+using System.Security.Cryptography;
+using System.Text;
+using MatCloud.Contract;
+using MatDriveDesktop.Core.Drive;
+using MatDriveDesktop.Core.Infrastructure;
+using MatDriveDesktop.Core.Models;
+
+namespace MatDriveDesktop.Core.Business;
+
+/// <summary>What the address of a server turned out to be.</summary>
+public sealed record ServerProbe(ServerKind Kind, bool HasBrowserSignIn, string Url);
+
+/// <summary>
+/// The account (v1: one at a time): which kind of server an address is (<see cref="DetectAsync"/>: MatCloud first, then a standalone MatDrive), the sign-in in the
+/// browser for both (MatCloud: its device sign-in of the app <c>drive</c>; MatDrive: <c>/api/v1/drive/device/start|poll</c> → an app password "MatDrive · &lt;computer&gt;"),
+/// the sign-in with an app password typed by hand (an older MatDrive), the hand-over of MatLauncher, the sign-out. The secret is kept by <see cref="SecretService"/>;
+/// the client of the files is <see cref="CreateClient"/>.
+/// </summary>
+public static class AccountService
+{
+    /// <summary>The default of the matcloud.info service.</summary>
+    public const string DefaultServer = "https://matcloud.info";
+
+    private const string SecretPrefix = "account:";
+
+    /// <summary>Tests: the in-memory server every client talks to.</summary>
+    internal static Func<HttpMessageHandler>? HandlerForTests { get; set; }
+
+    /// <summary>The default sync folder: %USERPROFILE%\MatDrive, ~/MatDrive.</summary>
+    public static string DefaultFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "MatDrive");
+
+    public static AccountSettings Current => SettingsService.Get().Account;
+
+    public static bool IsSignedIn => Current.IsSignedIn;
+
+    /// <summary>The folder of the account (the default when none was chosen).</summary>
+    public static string FolderOf(AccountSettings account) => account.Folder.Length > 0 ? account.Folder : DefaultFolder;
+
+    /// <summary>A short key of server + user (names the state database and the secret).</summary>
+    public static string KeyOf(string serverUrl, string userName)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{serverUrl.TrimEnd('/').ToLowerInvariant()}|{userName.ToLowerInvariant()}"));
+        return Convert.ToHexStringLower(bytes)[..16];
+    }
+
+    /// <summary>The address as it is stored: https:// when it is missing, no trailing slash.</summary>
+    public static string NormalizeServerUrl(string serverUrl)
+    {
+        if (string.IsNullOrWhiteSpace(serverUrl))
+        {
+            throw new BusinessException("Bitte die Adresse des Servers angeben.", nameof(AccountSettings.ServerUrl));
+        }
+
+        try
+        {
+            return MatCloudClient.NormalizeServerUrl(serverUrl);
+        }
+        catch (UriFormatException)
+        {
+            throw new BusinessException("Das ist keine gültige Adresse (z. B. https://matcloud.info oder https://drive.example.com).", nameof(AccountSettings.ServerUrl));
+        }
+    }
+
+    /// <summary>Asks the address what it is: a MatCloud (its /api/health says "matcloud"), a standalone MatDrive (/api/v1/drive/info), or neither (an error at the field).</summary>
+    public static async Task<ServerProbe> DetectAsync(string serverUrl, CancellationToken ct = default)
+    {
+        var url = NormalizeServerUrl(serverUrl);
+        using var client = new DriveClient(url, null, AppInfo.MachineName, HandlerForTests?.Invoke());
+        try
+        {
+            var app = await client.GetPlatformAppAsync(ct);
+            if (string.Equals(app, "matcloud", StringComparison.OrdinalIgnoreCase))
+            {
+                return new ServerProbe(ServerKind.MatCloud, true, url);
+            }
+
+            if (await client.GetServerInfoAsync(ct) is { } info)
+            {
+                return new ServerProbe(ServerKind.MatDrive, info.DeviceSignIn, url);
+            }
+
+            if (string.Equals(app, "matdrive", StringComparison.OrdinalIgnoreCase))
+            {
+                return new ServerProbe(ServerKind.MatDrive, false, url);
+            }
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            throw new BusinessException($"Unter {url} antwortet kein Server ({exception.Message}).", nameof(AccountSettings.ServerUrl));
+        }
+
+        throw new BusinessException($"Unter {url} antwortet weder eine MatCloud noch ein MatDrive.", nameof(AccountSettings.ServerUrl));
+    }
+
+    /// <summary>
+    /// Signs this computer in in the browser: <paramref name="onCode"/> shows the code, <paramref name="openAddress"/> opens the page where the person confirms it;
+    /// then this waits until it is confirmed, refused or expired. False when <paramref name="ct"/> ended the wait.
+    /// </summary>
+    public static async Task<bool> SignInInBrowserAsync(string serverUrl, string deviceName, Action<string> onCode, Action<string> openAddress, CancellationToken ct = default)
+    {
+        AccessPolicy.EnsureCloudAllowed();
+        AccessPolicy.EnsureConfigurationEditable();
+        deviceName = CheckDeviceName(deviceName);
+        var probe = await DetectAsync(serverUrl, ct);
+        try
+        {
+            if (probe.Kind == ServerKind.MatCloud)
+            {
+                using var cloud = CloudClient.Create(probe.Url, null);
+                var start = await cloud.StartLinkAsync(deviceName, ct);
+                onCode(start.Code);
+                openAddress(start.VerificationUrl);
+                var login = await cloud.WaitForLinkAsync(start, ct);
+                Complete(ServerKind.MatCloud, probe.Url, login.Account.UserName, login.Account.DisplayName, login.Account.DeviceName, login.DeviceId, login.Token);
+                return true;
+            }
+
+            if (!probe.HasBrowserSignIn)
+            {
+                throw new BusinessException("Dieser MatDrive kennt die Anmeldung im Browser noch nicht – bitte mit E-Mail und App-Passwort anmelden.",
+                    nameof(AccountSettings.ServerUrl));
+            }
+
+            using var drive = new DriveClient(probe.Url, null, deviceName, HandlerForTests?.Invoke());
+            var device = await drive.StartDeviceSignInAsync(deviceName, ct);
+            onCode(device.UserCode);
+            openAddress(device.VerificationUrl);
+            var until = DateTimeOffset.UtcNow.AddSeconds(Math.Max(30, device.ExpiresIn));
+            var interval = TimeSpan.FromSeconds(Math.Clamp(device.Interval, 1, 30));
+            while (true)
+            {
+                await Task.Delay(interval, ct);
+                DriveDevicePoll poll;
+                try
+                {
+                    poll = await drive.PollDeviceSignInAsync(device.DeviceCode, ct);
+                }
+                catch (DriveApiException exception) when ((int)exception.Status == 410)
+                {
+                    throw new BusinessException("Der Code ist abgelaufen – bitte noch einmal anmelden.");
+                }
+                catch (DriveApiException exception) when ((int)exception.Status == 403)
+                {
+                    throw new BusinessException("Die Anmeldung wurde im Browser abgelehnt.");
+                }
+
+                if (poll.Status == "done" && poll.Email is { Length: > 0 } email && poll.AppPassword is { Length: > 0 } password)
+                {
+                    Complete(ServerKind.MatDrive, probe.Url, email, poll.Name ?? email, deviceName, 0, password);
+                    return true;
+                }
+
+                if (DateTimeOffset.UtcNow > until)
+                {
+                    throw new BusinessException("Der Code ist abgelaufen – bitte noch einmal anmelden.");
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (CloudException exception)
+        {
+            throw new BusinessException(exception.Message, nameof(AccountSettings.ServerUrl));
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            throw new BusinessException($"Der Server unter {probe.Url} ist nicht erreichbar ({exception.Message}).", nameof(AccountSettings.ServerUrl));
+        }
+        catch (DriveApiException exception)
+        {
+            throw new BusinessException(exception.Message, nameof(AccountSettings.ServerUrl));
+        }
+    }
+
+    /// <summary>Signs in at a standalone MatDrive with the e-mail address and an app password (made in MatDrive under Konto › App-Passwörter); checked with one request.</summary>
+    public static async Task SignInWithAppPasswordAsync(string serverUrl, string email, string appPassword, string deviceName, CancellationToken ct = default)
+    {
+        AccessPolicy.EnsureCloudAllowed();
+        AccessPolicy.EnsureConfigurationEditable();
+        var url = NormalizeServerUrl(serverUrl);
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            throw new BusinessException("Bitte die E-Mail-Adresse angeben.", nameof(AccountSettings.UserName));
+        }
+
+        if (string.IsNullOrWhiteSpace(appPassword))
+        {
+            throw new BusinessException("Bitte das App-Passwort angeben.", "AppPassword");
+        }
+
+        deviceName = CheckDeviceName(deviceName);
+        using var client = new DriveClient(url, new DriveCredentials.AppPassword(email.Trim(), appPassword.Trim()), deviceName, HandlerForTests?.Invoke());
+        try
+        {
+            await client.GetQuotaAsync(ct);
+        }
+        catch (DriveApiException exception) when (exception.IsUnauthorized)
+        {
+            throw new BusinessException("E-Mail-Adresse oder App-Passwort stimmen nicht.", "AppPassword");
+        }
+        catch (DriveApiException exception)
+        {
+            throw new BusinessException(exception.Message, nameof(AccountSettings.ServerUrl));
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            throw new BusinessException($"Der Server unter {url} ist nicht erreichbar ({exception.Message}).", nameof(AccountSettings.ServerUrl));
+        }
+
+        Complete(ServerKind.MatDrive, url, email.Trim(), email.Trim(), deviceName, 0, appPassword.Trim());
+    }
+
+    /// <summary>
+    /// At start: the sign-in MatLauncher left when it installed MatDrive (<see cref="CloudHandoff"/>, app <c>drive</c>). Used once; kept when the cloud did not answer.
+    /// Returns the account it signed in with, or null. Never throws.
+    /// </summary>
+    public static async Task<string?> ConnectFromLauncherAsync(CancellationToken ct = default)
+    {
+        if (IsSignedIn || AccessPolicy.IsCloudDisabled)
+        {
+            CloudHandoff.Remove(CloudApps.Drive);
+            return null;
+        }
+
+        if (CloudHandoff.Find(CloudApps.Drive) is not { } handoff)
+        {
+            return null;
+        }
+
+        string url;
+        DeviceLoginResponse? login;
+        try
+        {
+            url = NormalizeServerUrl(handoff.ServerUrl);
+            using var client = CloudClient.Create(url, null);
+            login = await client.RedeemHandoffAsync(handoff, ct);
+        }
+        catch (BusinessException)
+        {
+            CloudHandoff.Remove(CloudApps.Drive);
+            return null;
+        }
+        catch (Exception exception) when (exception is CloudException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            Log.Warning($"The sign-in of MatLauncher could not be fetched ({exception.Message}); trying again at the next start");
+            return null;
+        }
+
+        CloudHandoff.Remove(CloudApps.Drive);
+        if (login is null || IsSignedIn)
+        {
+            return null;
+        }
+
+        Complete(ServerKind.MatCloud, url, login.Account.UserName, login.Account.DisplayName, login.Account.DeviceName, login.DeviceId, login.Token);
+        Log.Info("Signed in with the sign-in of MatLauncher");
+        return login.Account.DisplayName.Length > 0 ? login.Account.DisplayName : login.Account.UserName;
+    }
+
+    /// <summary>
+    /// Signs out: the sync stops, a MatCloud forgets the device, the secret goes. The folder stays as it is (just disconnected) unless
+    /// <paramref name="removeFolder"/> – then it goes into the system's trash. The state database goes.
+    /// </summary>
+    public static async Task SignOutAsync(bool removeFolder = false)
+    {
+        var account = Current;
+        await SyncService.StopAsync();
+        if (account.Kind == ServerKind.MatCloud && account.IsSignedIn && ReadSecret(account) is { } token)
+        {
+            try
+            {
+                using var client = CloudClient.Create(account.ServerUrl, token);
+                await client.LogoutAsync(CancellationToken.None);
+            }
+            catch (Exception exception) when (exception is CloudException or HttpRequestException or TaskCanceledException)
+            {
+                Log.Warning($"Logout at the cloud failed ({exception.Message}); signing out here");
+            }
+        }
+
+        if (account.IsSignedIn)
+        {
+            SecretService.Forget(SecretPrefix + account.Key);
+            foreach (var file in new[] { "", "-wal", "-shm" }.Select(suffix => SyncService.StateDbFile(account) + suffix))
+            {
+                try
+                {
+                    File.Delete(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    Log.Warning($"{file} could not be deleted: {exception.Message}");
+                }
+            }
+        }
+
+        var folder = FolderOf(account);
+        SettingsService.UpdateAccount(_ => new AccountSettings { Folder = account.Folder });
+        if (removeFolder && Directory.Exists(folder))
+        {
+            new Platform.SystemRecycleBin().Recycle(folder);
+        }
+
+        Log.Info("Signed out");
+    }
+
+    /// <summary>The client of the files for the account (null when not signed in or the secret is gone).</summary>
+    public static DriveClient? CreateClient(AccountSettings account)
+    {
+        if (!account.IsSignedIn || ReadSecret(account) is not { } secret)
+        {
+            return null;
+        }
+
+        DriveCredentials credentials = account.Kind == ServerKind.MatCloud
+            ? new DriveCredentials.Token(secret)
+            : new DriveCredentials.AppPassword(account.UserName, secret);
+        return new DriveClient(account.ServerUrl, credentials, account.DeviceName.Length > 0 ? account.DeviceName : AppInfo.MachineName, HandlerForTests?.Invoke());
+    }
+
+    /// <summary>The address of the drive in the browser.</summary>
+    public static string WebAddress(AccountSettings account) => account.Kind == ServerKind.MatCloud ? account.ServerUrl + "/Drive" : account.ServerUrl;
+
+    /// <summary>A fresh request confirmed the 401: the sign-in expired (the account stays named until the person signs in again or out).</summary>
+    internal static void MarkExpired() => SettingsService.UpdateAccount(account => account with { IsExpired = true });
+
+    private static string? ReadSecret(AccountSettings account) => SecretService.Read(SecretPrefix + account.Key);
+
+    private static void Complete(ServerKind kind, string url, string userName, string displayName, string deviceName, long deviceId, string secret)
+    {
+        var previous = Current;
+        var account = new AccountSettings
+        {
+            Kind = kind,
+            ServerUrl = url,
+            UserName = userName,
+            DisplayName = displayName,
+            DeviceName = deviceName,
+            DeviceId = deviceId,
+            Folder = previous.Folder,
+            ExcludedFolderIds = previous.Key == KeyOf(url, userName) ? previous.ExcludedFolderIds : [],
+        };
+        SecretService.Save(SecretPrefix + account.Key, secret);
+        SettingsService.UpdateAccount(_ => account);
+        Log.Info($"Signed in at {url} ({kind})");
+    }
+
+    private static string CheckDeviceName(string deviceName)
+    {
+        deviceName = string.IsNullOrWhiteSpace(deviceName) ? AppInfo.MachineName : deviceName.Trim();
+        if (deviceName.Length > CloudContract.MaxDeviceNameLength)
+        {
+            throw new BusinessException($"Der Gerätename ist zu lang (höchstens {CloudContract.MaxDeviceNameLength} Zeichen).", nameof(AccountSettings.DeviceName));
+        }
+
+        return deviceName;
+    }
+}

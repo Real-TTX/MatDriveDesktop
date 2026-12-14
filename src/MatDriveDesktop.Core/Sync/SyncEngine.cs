@@ -1,0 +1,479 @@
+using MatCloud.Contract.Drive;
+using MatDriveDesktop.Core.Drive;
+using MatDriveDesktop.Core.Infrastructure;
+
+namespace MatDriveDesktop.Core.Sync;
+
+/// <summary>What the engine needs to know besides the server and the folder. The defaults are those of docs/DESIGN.md; tests make the limits small.</summary>
+public sealed record SyncOptions
+{
+    /// <summary>The state database (<c>&lt;data&gt;/sync-&lt;account&gt;.db</c>).</summary>
+    public required string StateDbFile { get; init; }
+
+    /// <summary>The name of this computer (in the names of conflict copies).</summary>
+    public required string DeviceName { get; init; }
+
+    /// <summary>Selective sync: the remote folders that are not on this computer (asked at every pass).</summary>
+    public Func<IReadOnlySet<long>> ExcludedFolders { get; init; } = () => new HashSet<long>();
+
+    /// <summary>Files up to this size go in one request; larger ones in pieces.</summary>
+    public long SimpleUploadLimit { get; init; } = DriveContract.MaxSimpleUploadBytes;
+
+    /// <summary>The size of a piece when the server names none.</summary>
+    public int ChunkSize { get; init; } = DriveContract.ChunkBytes;
+
+    public int MaxParallelTransfers { get; init; } = 4;
+
+    /// <summary>More deletions than this in one pass wait for the person.</summary>
+    public int MassDeleteLimit { get; init; } = 50;
+
+    /// <summary>… or more than this share of the files (from <see cref="MassDeleteMinimum"/> deletions on).</summary>
+    public double MassDeleteShare { get; init; } = 0.25;
+
+    public int MassDeleteMinimum { get; init; } = 10;
+
+    /// <summary>How long the watcher waits after the last change before a pass.</summary>
+    public TimeSpan Debounce { get; init; } = TimeSpan.FromMilliseconds(1500);
+
+    /// <summary>A file written less than this ago waits (it may still be written).</summary>
+    public TimeSpan StableFor { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>A full pass without a reason (watchers miss events).</summary>
+    public TimeSpan ScanInterval { get; init; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>Without the feed (an older server): the whole tree is listed this often.</summary>
+    public TimeSpan ListInterval { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>The wait for changes (seconds, at most <see cref="DriveRoutes.MaxWaitSeconds"/>).</summary>
+    public int WaitSeconds { get; init; } = DriveRoutes.WaitSeconds;
+
+    /// <summary>The page of the feed and of a listing.</summary>
+    public int PageSize { get; init; } = 500;
+}
+
+/// <summary>What one pass did.</summary>
+public sealed record PassResult(int Downloaded, int Uploaded, int Deleted, int Moved, int Conflicts, int Errors, bool Deferred, MassDeletePrompt? MassDelete)
+{
+    public int Changes => Downloaded + Uploaded + Deleted + Moved + Conflicts;
+}
+
+/// <summary>
+/// The sync engine of one account and one folder (docs/DESIGN.md "Sync engine"): the server's side through <see cref="DriveClient"/> (the feed from its cursor, the
+/// wait for changes as the push, a listing every 5 minutes on a server without the feed), the local side through an <see cref="ILocalReplica"/> (a watcher and a
+/// scan every 30 minutes) and the base of both in the <see cref="StateDb"/>. Every pass compares the three per item (<see cref="SyncOnceAsync"/>, SyncPass.cs).
+/// The engine is an object (two of them – two computers – meet one server in the tests); the app holds one through <see cref="Business.SyncService"/>.
+/// </summary>
+public sealed partial class SyncEngine : IAsyncDisposable
+{
+    private const int ActivityKept = 500;
+
+    private readonly DriveClient _client;
+    private readonly ILocalReplica _replica;
+    private readonly SyncOptions _options;
+    private readonly StateDb _db;
+    private readonly object _gate = new();
+    private readonly List<ActivityEntry> _activity = [];
+    private readonly List<LocalChange> _hints = [];
+    private readonly SemaphoreSlim _passGate = new(1, 1);
+    private readonly Timer _debounce;
+    private SemaphoreSlim _trigger = new(0, 1);
+    private CancellationTokenSource? _stop;
+    private CancellationTokenSource? _passCancel;
+    private Task? _loop;
+    private Task? _waiter;
+    private SyncStatus _status = new(SyncState.Starting, "Startet …");
+    private bool _paused;
+    private bool? _feedSupported;
+    private DateTimeOffset _lastList = DateTimeOffset.MinValue;
+    private bool _quotaFull;
+    private DateTimeOffset _quotaCheckedAt = DateTimeOffset.MinValue;
+    private MassDeletePrompt? _massDelete;
+    private bool _massDeleteApproved;
+    private readonly HashSet<long> _restoreIds = [];
+    private readonly HashSet<long> _keepIds = [];
+    private Dictionary<string, string> _problems = new(StringComparer.Ordinal);
+    private DriveQuota? _quota;
+    private DateTimeOffset? _lastSync;
+
+    public SyncEngine(DriveClient client, ILocalReplica replica, SyncOptions options)
+    {
+        _client = client;
+        _replica = replica;
+        _options = options;
+        _db = new StateDb(options.StateDbFile);
+        _feedSupported = _db.GetMeta("FeedSupported") switch { "true" => true, "false" => false, _ => null };
+        _debounce = new Timer(_ => Kick(), null, Timeout.Infinite, Timeout.Infinite);
+    }
+
+    /// <summary>Raised when <see cref="Status"/> changes (any thread).</summary>
+    public event EventHandler<SyncStatus>? StatusChanged;
+
+    /// <summary>A new line of "Aktivität" (any thread).</summary>
+    public event EventHandler<ActivityEntry>? ActivityAdded;
+
+    /// <summary>A fresh request confirmed the 401: the sign-in expired. The engine stopped.</summary>
+    public event EventHandler? SignedOut;
+
+    public SyncStatus Status => _status;
+
+    public string Root => _replica.Root;
+
+    public ILocalReplica Replica => _replica;
+
+    /// <summary>The newest lines first.</summary>
+    public IReadOnlyList<ActivityEntry> Activity
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _activity.AsEnumerable().Reverse().ToList();
+            }
+        }
+    }
+
+    /// <summary>The problems of the last pass (path → message).</summary>
+    public IReadOnlyDictionary<string, string> Problems => _problems;
+
+    /// <summary>The server has the change feed (null: not known yet).</summary>
+    public bool? HasFeed => _feedSupported;
+
+    public bool IsPaused => _paused;
+
+    /// <summary>Starts the loop: the watcher, the wait for changes and a pass at once.</summary>
+    public void Start()
+    {
+        lock (_gate)
+        {
+            if (_loop is { IsCompleted: false })
+            {
+                return;
+            }
+
+            _stop = new CancellationTokenSource();
+            var token = _stop.Token;
+            _replica.StartWatching(OnLocalChange);
+            _loop = Task.Run(() => RunLoopAsync(token), token);
+            _waiter = Task.Run(() => RunWaiterAsync(token), token);
+        }
+
+        Kick();
+    }
+
+    public async Task StopAsync()
+    {
+        CancellationTokenSource? stop;
+        lock (_gate)
+        {
+            stop = _stop;
+            _stop = null;
+        }
+
+        _replica.StopWatching();
+        if (stop is null)
+        {
+            return;
+        }
+
+        await stop.CancelAsync();
+        _passCancel?.Cancel();
+        foreach (var task in new[] { _loop, _waiter })
+        {
+            if (task is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                await task.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            catch (Exception exception) when (exception is OperationCanceledException or TimeoutException)
+            {
+            }
+        }
+
+        stop.Dispose();
+    }
+
+    /// <summary>A pass soon (a change here or there, the network is back, a setting changed).</summary>
+    public void Kick()
+    {
+        try
+        {
+            _trigger.Release();
+        }
+        catch (SemaphoreFullException)
+        {
+            // a pass is asked for already
+        }
+    }
+
+    /// <summary>Pauses (a running transfer ends; an upload in pieces resumes later) or resumes.</summary>
+    public void SetPaused(bool paused)
+    {
+        _paused = paused;
+        if (paused)
+        {
+            _passCancel?.Cancel();
+            SetStatus(new SyncStatus(SyncState.Paused, "Pausiert") { LastSync = _lastSync, UsedBytes = _quota?.UsedBytes, QuotaBytes = _quota?.QuotaBytes });
+        }
+        else
+        {
+            Kick();
+        }
+    }
+
+    /// <summary>
+    /// The answer to the mass-delete guard: <paramref name="delete"/> = go on (the next pass deletes); false = restore: what was deleted here comes back from the server,
+    /// what was removed there is uploaded again from here.
+    /// </summary>
+    public void AnswerMassDelete(bool delete)
+    {
+        lock (_gate)
+        {
+            if (_massDelete is null)
+            {
+                return;
+            }
+
+            _massDeleteApproved = delete;
+            if (!delete)
+            {
+                _restoreIds.UnionWith(_pendingLocalDeletes);
+                _keepIds.UnionWith(_pendingRemoteRemovals);
+            }
+
+            _massDelete = null;
+        }
+
+        AddActivity(ActivityKind.Info, "", delete ? "Löschen bestätigt." : "Gelöschte Dateien werden wiederhergestellt.");
+        Kick();
+    }
+
+    /// <summary>The folders of the server (for "Auswahl"): id, parent, name, path – from the mirror of the last pass.</summary>
+    public IReadOnlyList<RemoteFolder> RemoteFolders()
+    {
+        var remote = _db.LoadRemote();
+        var tree = RemoteTree.Build(remote, new HashSet<long>(), null);
+        return tree.ByPath.Values.Where(n => n.Kind == EntryKind.Folder)
+            .Select(n => new RemoteFolder(n.Id, n.ParentId, n.Name, tree.PathOf[n.Id]))
+            .OrderBy(f => f.Path, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    /// <summary>The space of the account (the last answer of the server).</summary>
+    public DriveQuota? Quota => _quota;
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync();
+        await _debounce.DisposeAsync();
+        _db.Dispose();
+        _replica.Dispose();
+    }
+
+    // ---- the loop ----
+
+    private async Task RunLoopAsync(CancellationToken stop)
+    {
+        var backoff = TimeSpan.FromSeconds(5);
+        while (!stop.IsCancellationRequested)
+        {
+            var interval = _feedSupported == false ? Min(_options.ScanInterval, _options.ListInterval) : _options.ScanInterval;
+            try
+            {
+                await _trigger.WaitAsync(interval, stop);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (_paused)
+            {
+                continue;
+            }
+
+            using var passCancel = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            _passCancel = passCancel;
+            try
+            {
+                var result = await SyncOnceAsync(passCancel.Token);
+                backoff = TimeSpan.FromSeconds(5);
+                if (result.Deferred)
+                {
+                    _debounce.Change(_options.StableFor + TimeSpan.FromMilliseconds(250), Timeout.InfiniteTimeSpan);
+                }
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested || _paused)
+            {
+                if (stop.IsCancellationRequested)
+                {
+                    return;
+                }
+            }
+            catch (DriveApiException exception) when (exception.IsUnauthorized)
+            {
+                if (await ConfirmSignedOutAsync(stop))
+                {
+                    return;
+                }
+            }
+            catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or TimeoutException)
+            {
+                SetStatus(new SyncStatus(SyncState.Offline, "Offline – der Server ist nicht erreichbar") { LastSync = _lastSync });
+                Log.Warning($"Sync pass failed: {exception.Message}; again in {backoff.TotalSeconds:0} s");
+                _debounce.Change(backoff, Timeout.InfiniteTimeSpan);
+                backoff = Min(backoff * 2, TimeSpan.FromSeconds(60));
+            }
+            catch (Exception exception) when (exception is DriveApiException or IOException or UnauthorizedAccessException or InvalidOperationException
+                                                  or Microsoft.Data.Sqlite.SqliteException or System.Text.Json.JsonException)
+            {
+                Log.Error("Sync pass failed", exception);
+                SetStatus(new SyncStatus(SyncState.Error, $"Fehler: {exception.Message}") { LastSync = _lastSync });
+                AddActivity(ActivityKind.Error, "", exception.Message);
+                _debounce.Change(backoff, Timeout.InfiniteTimeSpan);
+                backoff = Min(backoff * 2, TimeSpan.FromSeconds(60));
+            }
+            finally
+            {
+                _passCancel = null;
+            }
+        }
+    }
+
+    /// <summary>The push: one wait for changes open all the time; a change asks for a pass. A server without the feed ends the waiter.</summary>
+    private async Task RunWaiterAsync(CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            if (_feedSupported != true || _paused)
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(_feedSupported == false ? 60 : 2), stop);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                continue;
+            }
+
+            try
+            {
+                var cursor = _db.GetMeta("Cursor");
+                var answer = await _client.WaitForChangesAsync(cursor, Math.Clamp(_options.WaitSeconds, 1, DriveRoutes.MaxWaitSeconds), stop);
+                if (answer.Changed)
+                {
+                    Kick();
+                }
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (DriveApiException exception) when (exception.IsNotFound)
+            {
+                // a feed without its wait: the scan interval only
+                await Delay(TimeSpan.FromMinutes(1), stop);
+            }
+            catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or DriveApiException or System.Text.Json.JsonException)
+            {
+                await Delay(TimeSpan.FromSeconds(15), stop);
+            }
+        }
+    }
+
+    private async Task<bool> ConfirmSignedOutAsync(CancellationToken stop)
+    {
+        try
+        {
+            await _client.GetQuotaAsync(stop);
+            return false; // the 401 was not confirmed: go on
+        }
+        catch (DriveApiException exception) when (exception.IsUnauthorized)
+        {
+            SetStatus(new SyncStatus(SyncState.SignedOut, "Anmeldung abgelaufen – bitte neu anmelden"));
+            AddActivity(ActivityKind.Error, "", "Die Anmeldung ist abgelaufen.");
+            SignedOut?.Invoke(this, EventArgs.Empty);
+            return true;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or DriveApiException)
+        {
+            return false;
+        }
+    }
+
+    private void OnLocalChange(LocalChange change)
+    {
+        if (change.OldPath is not null)
+        {
+            lock (_gate)
+            {
+                _hints.Add(change);
+                if (_hints.Count > 10_000)
+                {
+                    _hints.RemoveRange(0, 5_000);
+                }
+            }
+        }
+
+        _debounce.Change(_options.Debounce, Timeout.InfiniteTimeSpan);
+    }
+
+    private List<LocalChange> TakeHints()
+    {
+        lock (_gate)
+        {
+            var hints = _hints.ToList();
+            _hints.Clear();
+            return hints;
+        }
+    }
+
+    // ---- status and activity ----
+
+    private void SetStatus(SyncStatus status)
+    {
+        _status = status with { HasNoFeed = _feedSupported == false, MassDelete = status.MassDelete ?? _massDelete };
+        StatusChanged?.Invoke(this, _status);
+    }
+
+    private void AddActivity(ActivityKind kind, string path, string message)
+    {
+        var entry = new ActivityEntry(DateTimeOffset.Now, kind, path, message);
+        lock (_gate)
+        {
+            _activity.Add(entry);
+            if (_activity.Count > ActivityKept)
+            {
+                _activity.RemoveRange(0, _activity.Count - ActivityKept);
+            }
+        }
+
+        if (kind == ActivityKind.Error)
+        {
+            Log.Warning($"Sync: {path}: {message}");
+        }
+
+        ActivityAdded?.Invoke(this, entry);
+    }
+
+    private static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
+
+    private static async Task Delay(TimeSpan delay, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(delay, ct);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+}
+
+/// <summary>A folder of the server (selective sync).</summary>
+public sealed record RemoteFolder(long Id, long? ParentId, string Name, string Path);

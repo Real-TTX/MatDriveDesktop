@@ -1,0 +1,247 @@
+using MatDriveDesktop.Core.Drive;
+using MatDriveDesktop.Core.Infrastructure;
+using MatDriveDesktop.Core.Models;
+using MatDriveDesktop.Core.Sync;
+
+namespace MatDriveDesktop.Core.Business;
+
+/// <summary>
+/// The sync of the app: one <see cref="SyncEngine"/> for the signed-in account and its folder (a <see cref="FullSyncReplica"/> – the place where the Windows files
+/// on demand will choose their own <see cref="ILocalReplica"/>), started and stopped with the account, paused and resumed (Pause 30 min / 2 h / bis morgen in the
+/// tray: <see cref="AppSettings.PausedUntil"/>), the bandwidth limits of the settings, the answer to the mass-delete guard. The UI reads <see cref="Status"/>,
+/// <see cref="Activity"/> and <see cref="RecentChanges"/> and listens to <see cref="StatusChanged"/> and <see cref="ActivityAdded"/>.
+/// </summary>
+public static class SyncService
+{
+    private static readonly object Gate = new();
+    private static readonly BandwidthLimiter Upload = new(0);
+    private static readonly BandwidthLimiter Download = new(0);
+    private static SyncEngine? _engine;
+    private static Timer? _resumeTimer;
+    private static bool _settingsHooked;
+
+    /// <summary>Raised when the status changes (any thread).</summary>
+    public static event EventHandler<SyncStatus>? StatusChanged;
+
+    /// <summary>A new line of "Aktivität" (any thread).</summary>
+    public static event EventHandler<ActivityEntry>? ActivityAdded;
+
+    /// <summary>Tests: the trash of the system is a folder of their own.</summary>
+    internal static IRecycleBin? RecycleBinForTests { get; set; }
+
+    /// <summary>The snapshots and the UI tests: what the pages show instead of an engine.</summary>
+    public static SampleView? SampleForSnapshots { get; set; }
+
+    /// <summary>The engine of the account (null when not signed in).</summary>
+    public static SyncEngine? Engine => _engine;
+
+    public static SyncStatus Status
+    {
+        get
+        {
+            if (SampleForSnapshots is { } sample)
+            {
+                return sample.Status;
+            }
+
+            if (_engine is { } engine)
+            {
+                return engine.Status;
+            }
+
+            var account = AccountService.Current;
+            return account.IsSignedIn && account.IsExpired
+                ? new SyncStatus(SyncState.SignedOut, "Anmeldung abgelaufen – bitte neu anmelden")
+                : new SyncStatus(SyncState.SignedOut, "Nicht angemeldet");
+        }
+    }
+
+    /// <summary>The newest lines first.</summary>
+    public static IReadOnlyList<ActivityEntry> Activity => SampleForSnapshots?.Activity ?? _engine?.Activity ?? [];
+
+    /// <summary>The last changes of files (the tray shows five).</summary>
+    public static IReadOnlyList<ActivityEntry> RecentChanges(int count = 5) =>
+        Activity.Where(a => a.Kind is ActivityKind.Downloaded or ActivityKind.Uploaded or ActivityKind.Created or ActivityKind.Moved or ActivityKind.DeletedHere
+            or ActivityKind.DeletedThere or ActivityKind.Conflict && a.Path.Length > 0).Take(count).ToList();
+
+    /// <summary>The synced folder of the account.</summary>
+    public static string Folder => AccountService.FolderOf(AccountService.Current);
+
+    public static string StateDbFile(AccountSettings account) => Path.Combine(AppPaths.DataDirectory, $"sync-{account.Key}.db");
+
+    public static bool IsPaused => SettingsService.Get().PausedUntil is { } until && until > DateTimeOffset.Now;
+
+    /// <summary>Starts the engine of the signed-in account (nothing when there is none or its secret is gone).</summary>
+    public static void Start()
+    {
+        HookSettings();
+        var settings = SettingsService.Get();
+        var account = settings.Account;
+        if (!account.IsSignedIn || account.IsExpired)
+        {
+            Raise(Status);
+            return;
+        }
+
+        lock (Gate)
+        {
+            if (_engine is not null)
+            {
+                return;
+            }
+
+            if (AccountService.CreateClient(account) is not { } client)
+            {
+                Log.Warning("The secret of the account is gone: signed out");
+                return;
+            }
+
+            ApplyLimits(settings);
+            client.UploadLimit = Upload;
+            client.DownloadLimit = Download;
+            var replica = new FullSyncReplica(AccountService.FolderOf(account), RecycleBinForTests ?? new Platform.SystemRecycleBin());
+            var engine = new SyncEngine(client, replica, new SyncOptions
+            {
+                StateDbFile = StateDbFile(account),
+                DeviceName = account.DeviceName.Length > 0 ? account.DeviceName : AppInfo.MachineName,
+                ExcludedFolders = () => SettingsService.Get().Account.ExcludedFolderIds.ToHashSet(),
+            });
+            engine.StatusChanged += (_, status) => Raise(status);
+            engine.ActivityAdded += (_, entry) => ActivityAdded?.Invoke(null, entry);
+            engine.SignedOut += (_, _) =>
+            {
+                AccountService.MarkExpired();
+                _ = StopAsync();
+            };
+            _engine = engine;
+            engine.SetPaused(IsPaused);
+            engine.Start();
+            ScheduleResume(settings.PausedUntil);
+            Log.Info($"Sync started in {replica.Root}");
+        }
+    }
+
+    public static async Task StopAsync()
+    {
+        SyncEngine? engine;
+        lock (Gate)
+        {
+            engine = _engine;
+            _engine = null;
+        }
+
+        if (engine is not null)
+        {
+            await engine.DisposeAsync();
+            Log.Info("Sync stopped");
+        }
+
+        Raise(Status);
+    }
+
+    /// <summary>Stops and starts again (another folder, another account).</summary>
+    public static async Task RestartAsync()
+    {
+        await StopAsync();
+        Start();
+    }
+
+    /// <summary>A pass now ("Jetzt abgleichen", the network is back).</summary>
+    public static void Kick() => _engine?.Kick();
+
+    /// <summary>Pauses for a while (null: until "Fortsetzen").</summary>
+    public static void Pause(TimeSpan? duration)
+    {
+        var until = duration is { } span ? DateTimeOffset.Now + span : DateTimeOffset.MaxValue;
+        SettingsService.SetPausedUntil(until);
+        _engine?.SetPaused(true);
+        ScheduleResume(until);
+    }
+
+    /// <summary>Pauses until tomorrow morning (06:00).</summary>
+    public static void PauseUntilTomorrow()
+    {
+        var tomorrow = DateTime.Today.AddDays(1).AddHours(6);
+        Pause(tomorrow - DateTime.Now);
+    }
+
+    public static void Resume()
+    {
+        SettingsService.SetPausedUntil(null);
+        _resumeTimer?.Dispose();
+        _resumeTimer = null;
+        _engine?.SetPaused(false);
+    }
+
+    /// <summary>The answer to the mass-delete guard (true: delete; false: restore).</summary>
+    public static void AnswerMassDelete(bool delete) => _engine?.AnswerMassDelete(delete);
+
+    /// <summary>The folders of the server for "Auswahl".</summary>
+    public static IReadOnlyList<RemoteFolder> RemoteFolders() => SampleForSnapshots?.Folders ?? _engine?.RemoteFolders() ?? [];
+
+    private static void ScheduleResume(DateTimeOffset? until)
+    {
+        _resumeTimer?.Dispose();
+        _resumeTimer = null;
+        if (until is not { } moment || moment == DateTimeOffset.MaxValue)
+        {
+            return;
+        }
+
+        var due = moment - DateTimeOffset.Now;
+        if (due <= TimeSpan.Zero)
+        {
+            Resume();
+            return;
+        }
+
+        _resumeTimer = new Timer(_ => Resume(), null, due > TimeSpan.FromDays(40) ? TimeSpan.FromDays(40) : due, Timeout.InfiniteTimeSpan);
+    }
+
+    private static void HookSettings()
+    {
+        lock (Gate)
+        {
+            if (_settingsHooked)
+            {
+                return;
+            }
+
+            _settingsHooked = true;
+        }
+
+        SettingsService.Changed += (_, settings) =>
+        {
+            ApplyLimits(settings);
+            _engine?.Kick();
+        };
+    }
+
+    private static void ApplyLimits(AppSettings settings)
+    {
+        Upload.BytesPerSecond = settings.UploadLimitKilobytes * 1024L;
+        Download.BytesPerSecond = settings.DownloadLimitKilobytes * 1024L;
+    }
+
+    private static void Raise(SyncStatus status)
+    {
+        if (status.State != SyncState.Paused && IsPaused && _engine is not null)
+        {
+            status = status with { State = SyncState.Paused, Message = PausedMessage() };
+        }
+
+        StatusChanged?.Invoke(null, status);
+    }
+
+    /// <summary>"Pausiert bis 14:30" / "Pausiert bis morgen 06:00" / "Pausiert".</summary>
+    public static string PausedMessage()
+    {
+        if (SettingsService.Get().PausedUntil is not { } until || until == DateTimeOffset.MaxValue)
+        {
+            return "Pausiert";
+        }
+
+        var local = until.ToLocalTime();
+        return local.Date == DateTime.Today ? $"Pausiert bis {local:HH:mm}" : $"Pausiert bis morgen {local:HH:mm}";
+    }
+}

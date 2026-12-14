@@ -1,0 +1,34 @@
+<mat:MatWindow xmlns="https://github.com/avaloniaui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:mat="using:MatDesktop"
+               x:Class="MatDriveDesktop.MainWindow"
+               Title="MatDrive" Width="1080" Height="740" MinWidth="820" MinHeight="540"
+               WindowStartupLocation="CenterScreen">
+  <!--
+    The one window of MatDrive in MatDesktop's chrome: the title bar (DESK-03: logo and word mark, in the middle the state of the sync – a click pauses, resumes
+    or leads to the sign-in –, the caption buttons on Windows, the traffic lights on macOS), the menu (DESK-04: Übersicht, Aktivität, Auswahl, Einstellungen
+    below a line, at its foot the account, the version = Info and the fold to a rail) and the page.
+  -->
+  <Grid RowDefinitions="Auto,*">
+    <mat:MatTitleBar x:Name="TitleBar" AppName="MatDrive">
+      <mat:MatTitleBar.WordMark>
+        <TextBlock VerticalAlignment="Center" FontSize="{DynamicResource Mat.FontSizeXl}" FontWeight="SemiBold">
+          <Run Text="Mat" /><Run Text="Drive" Foreground="{DynamicResource Mat.AccentText}" />
+        </TextBlock>
+      </mat:MatTitleBar.WordMark>
+      <mat:MatTitleBar.Center>
+        <Button x:Name="StatusButton" Theme="{StaticResource MatButton.Ghost}" HorizontalAlignment="Center" AutomationProperties.Name="Status">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <mat:MatIcon x:Name="StatusIcon" Icon="check-circle" Size="16" VerticalAlignment="Center" />
+            <TextBlock x:Name="StatusText" VerticalAlignment="Center" FontWeight="SemiBold" MaxWidth="420" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </Button>
+      </mat:MatTitleBar.Center>
+    </mat:MatTitleBar>
+
+    <Grid Grid.Row="1" x:Name="BodyGrid" ColumnDefinitions="Auto,*">
+      <mat:MatNav x:Name="Sidebar" AppName="MatDrive" />
+      <ContentControl Grid.Column="1" x:Name="PageHost" />
+    </Grid>
+  </Grid>
+</mat:MatWindow>
