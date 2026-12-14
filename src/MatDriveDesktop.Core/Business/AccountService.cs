@@ -111,7 +111,7 @@ public static class AccountService
                 onCode(start.Code);
                 openAddress(start.VerificationUrl);
                 var login = await cloud.WaitForLinkAsync(start, ct);
-                Complete(ServerKind.MatCloud, probe.Url, login.Account.UserName, login.Account.DisplayName, login.Account.DeviceName, login.DeviceId, login.Token);
+                await CompleteAsync(ServerKind.MatCloud, probe.Url, login.Account.UserName, login.Account.DisplayName, login.Account.DeviceName, login.DeviceId, login.Token);
                 return true;
             }
 
@@ -146,7 +146,7 @@ public static class AccountService
 
                 if (poll.Status == "done" && poll.Email is { Length: > 0 } email && poll.AppPassword is { Length: > 0 } password)
                 {
-                    Complete(ServerKind.MatDrive, probe.Url, email, poll.Name ?? email, deviceName, 0, password);
+                    await CompleteAsync(ServerKind.MatDrive, probe.Url, email, poll.Name ?? email, deviceName, 0, password);
                     return true;
                 }
 
@@ -209,7 +209,7 @@ public static class AccountService
             throw new BusinessException($"Der Server unter {url} ist nicht erreichbar ({exception.Message}).", nameof(AccountSettings.ServerUrl));
         }
 
-        Complete(ServerKind.MatDrive, url, email.Trim(), email.Trim(), deviceName, 0, appPassword.Trim());
+        await CompleteAsync(ServerKind.MatDrive, url, email.Trim(), email.Trim(), deviceName, 0, appPassword.Trim());
     }
 
     /// <summary>
@@ -254,7 +254,7 @@ public static class AccountService
             return null;
         }
 
-        Complete(ServerKind.MatCloud, url, login.Account.UserName, login.Account.DisplayName, login.Account.DeviceName, login.DeviceId, login.Token);
+        await CompleteAsync(ServerKind.MatCloud, url, login.Account.UserName, login.Account.DisplayName, login.Account.DeviceName, login.DeviceId, login.Token);
         Log.Info("Signed in with the sign-in of MatLauncher");
         return login.Account.DisplayName.Length > 0 ? login.Account.DisplayName : login.Account.UserName;
     }
@@ -333,8 +333,19 @@ public static class AccountService
     /// <summary>The secret of the account for the macOS File Provider's account.json (never logged).</summary>
     internal static string? SecretOf(AccountSettings account) => ReadSecret(account);
 
-    private static void Complete(ServerKind kind, string url, string userName, string displayName, string deviceName, long deviceId, string secret)
+    /// <summary>
+    /// The end of every sign-in. The same account signed in again (e.g. after the sign-in expired) keeps everything: folder, selection, setup, the state
+    /// database and – on Windows – the cloud folder, so nothing is listed, hashed or downloaded again. Another account signs the previous one out first
+    /// (its secret, state database and cloud folder go; the folder stays), then starts with the setup.
+    /// </summary>
+    private static async Task CompleteAsync(ServerKind kind, string url, string userName, string displayName, string deviceName, long deviceId, string secret)
     {
+        if (Current.IsSignedIn && Current.Key != KeyOf(url, userName))
+        {
+            Log.Info("Another account signs in: the previous one is signed out first");
+            await SignOutAsync();
+        }
+
         var previous = Current;
         var sameAccount = previous.IsSignedIn && previous.Key == KeyOf(url, userName);
         var account = new AccountSettings

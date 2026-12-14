@@ -28,6 +28,7 @@ public partial class SettingsPage : UserControl, IDrivePage
     private UpdateManifest? _availableUpdate;
     private CancellationTokenSource? _browserSignIn;
     private string? _browserAddress;
+    private bool _signingInAgain;
 
     public SettingsPage()
     {
@@ -136,8 +137,9 @@ public partial class SettingsPage : UserControl, IDrivePage
     {
         var account = SettingsService.Get().Account;
         var status = SyncService.Status;
-        SignInPanel.IsVisible = !account.IsSignedIn;
-        SignedInPanel.IsVisible = account.IsSignedIn;
+        _signingInAgain &= account.IsSignedIn && account.IsExpired; // a finished sign-in (or a sign-out) ends it
+        SignInPanel.IsVisible = !account.IsSignedIn || _signingInAgain;
+        SignedInPanel.IsVisible = account.IsSignedIn && !_signingInAgain;
         SignInPanel.IsEnabled = !AccessPolicy.IsCloudDisabled && !AccessPolicy.IsConfigurationLocked;
         if (AccessPolicy.IsCloudDisabled)
         {
@@ -148,7 +150,7 @@ public partial class SettingsPage : UserControl, IDrivePage
             AccountMessage.Show("Die Anmeldung ist abgelaufen – bitte neu anmelden. Der Ordner bleibt, wie er ist.", InfoSeverity.Warning);
         }
 
-        if (!account.IsSignedIn)
+        if (!account.IsSignedIn || _signingInAgain)
         {
             if (string.IsNullOrEmpty(ServerUrlBox.Text))
             {
@@ -355,14 +357,20 @@ public partial class SettingsPage : UserControl, IDrivePage
 
     private void OnOpenWebClick(object? sender, RoutedEventArgs e) => Ui.OpenExternal(AccountService.WebAddress(AccountService.Current));
 
-    /// <summary>The sign-in expired: sign out (the folder stays) and offer the sign-in again with the same server.</summary>
-    private async void OnSignInAgainClick(object? sender, RoutedEventArgs e)
+    /// <summary>
+    /// The sign-in expired: the sign-in shows again with the same server, device and address – WITHOUT signing out. The same account keeps its folder,
+    /// selection, setup and state (AccountService.CompleteAsync); another account signs the old one out first.
+    /// </summary>
+    private void OnSignInAgainClick(object? sender, RoutedEventArgs e)
     {
         var account = AccountService.Current;
-        await AccountService.SignOutAsync();
+        _signingInAgain = true;
         ServerUrlBox.Text = account.ServerUrl;
         DeviceNameBox.Text = account.DeviceName;
+        EmailBox.Text = account.Kind == ServerKind.MatDrive ? account.UserName : EmailBox.Text;
+        ShowSignInWay(appPassword: false);
         LoadAccount();
+        FocusAfterLayout(BrowserSignInButton);
     }
 
     private async void OnSignOutClick(object? sender, RoutedEventArgs e)

@@ -26,7 +26,8 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
   (`Infrastructure/CloudClient`, app `drive` – the token is a Bearer token), MatDrive's `device/start` + `device/poll` (→ an app password "MatDrive · <computer>",
   HTTP Basic with the e-mail, headers `X-Device-Name` and `X-App: matdrive`). The secret is kept by `SecretService` (DPAPI in settings.json / Keychain), key
   `account:<AccountSettings.Key>`. MatLauncher's hand-over (`CloudHandoff`, app `drive`) signs in without the browser. Signing out keeps the folder, removes
-  the secret and the state database (and logs a MatCloud device out).
+  the secret and the state database (and logs a MatCloud device out). **Signing in again** ("Neu anmelden" after the sign-in expired) does NOT sign out: the same account keeps folder,
+  selection, setup, state database and cloud folder (`AccountService.CompleteAsync`); another account signs the previous one out first.
 - **The sync engine** (`Sync/`, one `SyncEngine` per account and folder, an object – the tests run two against one server): `StateDb` (`<data>/sync-<key>.db`:
   `Item` = the **base** of the three-way comparison, `Remote` = the mirror of the server, `Upload` = uploads in pieces to resume, `Meta` = the cursor),
   `RemoteTree` (paths from the mirror; orphans = removed; ignored, refused and case-colliding names left out with an error; folders not selected excluded),

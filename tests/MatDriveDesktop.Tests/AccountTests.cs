@@ -94,6 +94,34 @@ public sealed class AccountTests : IDisposable
     }
 
     [Fact]
+    public async Task Signing_in_again_after_the_sign_in_expired_keeps_folder_selection_setup_and_state()
+    {
+        var folder = Path.Combine(_data.Folder, "MatDrive");
+        SettingsService.SetFolder(folder);
+        _server.AddFile("Bleibt.txt", "auf der Platte");
+        await AccountService.SignInWithAppPasswordAsync(FakeDriveServer.Url, FakeDriveServer.Email, FakeDriveServer.Password, "ANNA-PC");
+        _data.FinishSetup();
+        SettingsService.SetExcludedFolders([4711]);
+        SyncService.Start();
+        await Until(() => File.Exists(Path.Combine(folder, "Bleibt.txt")));
+        var stateDb = SyncService.StateDbFile(AccountService.Current);
+
+        await SyncService.StopAsync();
+        AccountService.MarkExpired();
+        await AccountService.SignInWithAppPasswordAsync(FakeDriveServer.Url, FakeDriveServer.Email, FakeDriveServer.Password, "ANNA-PC");
+
+        var account = AccountService.Current;
+        Assert.False(account.IsExpired);
+        Assert.True(account.SetupCompleted);
+        Assert.False(SetupService.IsRequiredNow);
+        Assert.Equal([4711L], account.ExcludedFolderIds);
+        Assert.Equal(folder, account.Folder);
+        Assert.True(File.Exists(stateDb));
+        Assert.True(File.Exists(Path.Combine(folder, "Bleibt.txt")));
+        Assert.NotNull(AccountService.CreateClient(account));
+    }
+
+    [Fact]
     public async Task Signing_out_keeps_the_folder_and_forgets_the_secret_and_the_state()
     {
         var folder = Path.Combine(_data.Folder, "MatDrive");
