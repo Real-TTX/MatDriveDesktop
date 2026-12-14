@@ -371,6 +371,9 @@ public sealed partial class SyncEngine : IAsyncDisposable
                 if (answer.Changed)
                 {
                     Kick();
+
+                    // changes younger than a few seconds are announced again until they settled: no tight loop
+                    await Delay(TimeSpan.FromSeconds(1), stop);
                 }
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested)

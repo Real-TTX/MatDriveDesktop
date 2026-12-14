@@ -241,6 +241,7 @@ internal static class Snapshot
         SyncService.SampleForSnapshots = SampleData.View(syncing: false,
             massDelete: new MassDeletePrompt(184, 0, ["Projekte/Umbau 2026/Angebot Küche.pdf", "Projekte/Umbau 2026/Grundriss EG.pdf", "Projekte/Notizen.docx"]));
         window.OverviewPage.Refresh();
+        window.RefreshStatus();
         Settle(window, waitLonger: true);
         Save(window, folder, $"main-massdelete-{theme}.png", report);
         SyncService.SampleForSnapshots = SampleData.View();

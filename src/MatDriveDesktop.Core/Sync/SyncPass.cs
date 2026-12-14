@@ -186,7 +186,11 @@ public sealed partial class SyncEngine
                 Directory.CreateDirectory(_replica.Root);
             }
 
-            engine.SetStatus(engine._status with { State = engine._status.State == SyncState.Starting ? SyncState.Starting : SyncState.Syncing, Message = "Gleiche ab …" });
+            if (engine._status.State == SyncState.Starting)
+            {
+                engine.SetStatus(engine._status with { Message = "Erster Abgleich …" });
+            }
+
             _remote = await engine.RefreshRemoteAsync(forceList: false, ct);
             await CheckQuotaAsync();
             Load();

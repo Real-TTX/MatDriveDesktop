@@ -3,7 +3,7 @@ using MatDriveDesktop.Core.Infrastructure;
 namespace MatDriveDesktop.Core.Business;
 
 /// <summary>
-/// The secrets of this device (tokens, passwords and API keys of the data sources, secret headers of web widgets): kept where only this user can read them (Windows DPAPI in
+/// The secrets of this device (the device token of a MatCloud, the app password of a MatDrive): kept where only this user can read them (Windows DPAPI in
 /// settings.json, macOS Keychain) and never in a record, the cloud or a log.
 /// </summary>
 internal static class SecretService

@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace MatDriveDesktop.Core.Platform;
 
 /// <summary>
-/// What the system starts for a widget's action: a web address in the browser, a program or a file with its program. Only
+/// What the system starts for an action of the app: a web address in the browser, a program or a file with its program. Only
 /// <see cref="Business.ActionService"/> calls these; it checks first whether it may.
 /// </summary>
 internal static class FileSystemActions

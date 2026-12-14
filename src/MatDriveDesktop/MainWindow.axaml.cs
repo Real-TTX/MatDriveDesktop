@@ -286,7 +286,7 @@ public partial class MainWindow : MatWindow
     }
 
     /// <summary>"Aktuell · 14:28", "Synchronisiere 3 Elemente …", "Pausiert bis 15:00 – fortsetzen", "Nicht angemeldet – anmelden".</summary>
-    private void RefreshStatus()
+    internal void RefreshStatus()
     {
         var status = SyncService.Status;
         var paused = SyncService.IsPaused && status.State != SyncState.SignedOut;

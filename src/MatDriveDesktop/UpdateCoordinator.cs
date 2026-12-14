@@ -42,7 +42,7 @@ internal static class UpdateCoordinator
 
     /// <summary>
     /// Downloads and starts the installation, then ends MatDrive; the update starts it again - with its window when the update was asked
-    /// for there (<paramref name="showWindow"/>) or the window was open, else quietly in the tray. The widgets stop for the moment of the update.
+    /// for there (<paramref name="showWindow"/>) or the window was open, else quietly in the tray. The sync stops for the moment of the update (an upload in pieces resumes).
     /// </summary>
     public static async Task InstallAsync(UpdateManifest manifest, IProgress<double>? progress = null, bool showWindow = false)
     {

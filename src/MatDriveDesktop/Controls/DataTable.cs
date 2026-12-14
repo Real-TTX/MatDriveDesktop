@@ -104,7 +104,7 @@ public sealed class DataTable : Grid
     /// <summary>What identifies a row over a refresh (an id); without it the objects themselves.</summary>
     public Func<object, object>? KeyOf { get; set; }
 
-    /// <summary>The text while there are no rows ("Noch keine Widgets").</summary>
+    /// <summary>The text while there are no rows ("Noch nichts geschehen").</summary>
     public string EmptyText
     {
         get => _empty.Text ?? "";
@@ -294,7 +294,7 @@ public sealed class DataTable : Grid
         return block;
     }
 
-    /// <summary>A name with a line under it (the description of a widget, the address of a data source).</summary>
+    /// <summary>A name with a line under it (a file and where it lies).</summary>
     public static StackPanel TwoLines(string first, string second, string? icon = null)
     {
         // a grid, not a horizontal stack: the name gets the width that is left and is shortened with "…" (a stack would let it run over the next cell)

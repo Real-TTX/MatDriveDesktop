@@ -1,0 +1,165 @@
+# CLAUDE.md
+
+Guidance for working in this repository. Keep it in sync with the code: update it whenever architecture, interfaces or conventions change.
+
+## What MatDrive Desktop is
+
+A **Dropbox-like sync client** for **MatDrive** for Windows and macOS: a folder on the computer (`%USERPROFILE%\MatDrive`, `~/MatDrive`) that is always the same
+as the person's **My Drive**, on a **MatCloud** (`https://matcloud.info` or self-hosted; the Drive module there is MatDrive, app id `drive`) or on a **standalone
+MatDrive** (sibling repository `../MatDrive`). **Tray-first**: started at sign-in with `--autostart`, hidden in the tray / menu bar; the window (Übersicht,
+Aktivität, Auswahl, Einstellungen, Info) is opened from there. The spec is [docs/DESIGN.md](docs/DESIGN.md) (owner, 14.12.2026). Product name in the UI:
+**MatDrive** ("MatDrive Desktop" only under Info). UI language German; code, comments and identifiers English.
+
+Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop** (the desktop toolkit of MatDesign), SQLite (Microsoft.Data.Sqlite, the state database).
+The app follows MatDesign's rules DESK, TRAY and SETUP. The scaffolding (setup, updates, autostart, tray, self test, snapshots, CI, branding pipeline) comes from
+ThixGlide. Accent **#8e24aa** (MatDrive's violet); the logo is MatDrive's (`branding/` = copies of `../MatDrive/docs/logo`).
+
+The **macOS File Provider** (`macos/`, `scripts/release-macos.sh`, the signed release built on `mac-mini`) is a separate piece of work (branch
+`feature/macos-fileprovider`); the CI's macOS build is the unsigned fallback that syncs the plain folder with this engine.
+
+## How it works
+
+- **Servers and sign-in** (`Business/AccountService`): one API, `/api/v1/drive` (`Drive/DriveClient`; MatCloud's `DriveContract` = MatDrive's AppApi). `DetectAsync`
+  asks the address what it is: `/api/health` says `matcloud` → MatCloud; `/api/v1/drive/info` (`product: MatDrive`) → a standalone MatDrive (with `deviceSignIn`);
+  `/api/health` says `matdrive` without the info → an older MatDrive (app password by hand). **Sign-in in the browser** for both: MatCloud's device link
+  (`Infrastructure/CloudClient`, app `drive` – the token is a Bearer token), MatDrive's `device/start` + `device/poll` (→ an app password "MatDrive · <computer>",
+  HTTP Basic with the e-mail, headers `X-Device-Name` and `X-App: matdrive`). The secret is kept by `SecretService` (DPAPI in settings.json / Keychain), key
+  `account:<AccountSettings.Key>`. MatLauncher's hand-over (`CloudHandoff`, app `drive`) signs in without the browser. Signing out keeps the folder, removes
+  the secret and the state database (and logs a MatCloud device out).
+- **The sync engine** (`Sync/`, one `SyncEngine` per account and folder, an object – the tests run two against one server): `StateDb` (`<data>/sync-<key>.db`:
+  `Item` = the **base** of the three-way comparison, `Remote` = the mirror of the server, `Upload` = uploads in pieces to resume, `Meta` = the cursor),
+  `RemoteTree` (paths from the mirror; orphans = removed; ignored, refused and case-colliding names left out with an error; folders not selected excluded),
+  `SyncPass` (one pass, see below), `SyncRules` (`IgnoreRules`, `NameRules` incl. `ConflictName`, `SyncPath` – '/' paths, NFC, case-insensitive on Windows/macOS).
+  - **Remote side:** the feed (`DriveContract.Changes`, contract 1.33.0) from the stored cursor into the mirror (a reset empties the mirror and lists from
+    the start); a server without the feed (404) is listed recursively every 5 minutes (`ListInterval`). The **push**: one `changes/wait` request open all the
+    time (`RunWaiterAsync`) – a change kicks a pass.
+  - **Local side** = `ILocalReplica` (see below): a full scan every pass (metadata only; SHA-256 only when needed), the watcher (debounced 1.5 s; its renames are
+    hints for move detection), a pass every 30 minutes anyway.
+  - **A pass:** (1) feed → mirror, quota (2) moves on the server applied here by id (folders first, the subtree along) (3) moves here found (watcher hints, a
+    folder by its set of children names, a file by size + SHA-256 of a vanished base file) and applied there (rename/move by id; missing parent folders made)
+    (4) per base item: changed only there → download; only here → upload with `If-Match: <base ETag>`; both → equal SHA-256 = adopt, else **conflict copy**
+    (the local file is renamed `Name (Konflikt von <Computer> <yyyy-MM-dd HHmm>).ext` and uploaded as new, the server's version takes the name); gone here →
+    trash on the server (unless it changed there: downloaded again); gone there → `Recycle` here (unless changed here: uploaded again as new); new on either
+    side → download / upload / adopt when the bytes are equal (5) the **mass-delete guard** (more than 50 deletions, or ≥ 10 and more than 25 % of the files):
+    deletions are held, `Status.MassDelete` asks, `AnswerMassDelete(true)` deletes in the next pass, `false` restores (downloads / re-uploads) (6) folders, conflict
+    copies, transfers (4 at once, small first), deletions last.
+  - **Transfers:** downloads go to `name.<etag>.matdrive-part` (resumed with a range when a part of the same version is there), checked against the SHA-256,
+    then replace the target at once (mtime = the server's); a target changed meanwhile → `LocalChangedException` → conflict copy. Uploads ≤ `SimpleUploadLimit`
+    (64 MB) in one request (`POST files` / `PUT content` with If-Match), larger ones through `uploads` in the server's chunk size, the upload id kept in the
+    state database (resumed after a broken connection or a restart). A file written less than 2 s ago (`StableFor`) or locked by another program waits.
+  - **Errors:** an item error is noted (`Problems`, a line in Aktivität once) and skipped; 412 → conflict copy; 409 on a new file → retried after a listing; 507 →
+    uploads paused until the quota has room again (`QuotaRecheck`); 401 → confirmed by a fresh request (`GetQuotaAsync`), then `SignedOut` (the app marks the
+    account `IsExpired`; the secret is only removed when the person signs out); network errors → state Offline, retry with back-off (5 … 60 s).
+  - **Selective sync:** `AccountSettings.ExcludedFolderIds` (the top-most unticked folders); a deselected folder's unchanged copies are removed here (they
+    are on the server), changed files stay (not synced any more); ticking it again downloads it.
+  - **Bandwidth:** `BandwidthLimiter` (token bucket) per direction, shared by all transfers, from `AppSettings.Upload/DownloadLimitKilobytes`.
+- **The local side is an interface: `Sync/ILocalReplica`** – the seam for **Windows files on demand** (Cloud Files API, docs/DESIGN.md). `FullSyncReplica` keeps
+  every file (plain folder, `FileSystemWatcher`, `.matdrive-part` downloads, `IRecycleBin` = `Platform/SystemRecycleBin`: SHFileOperation with undo / NSFileManager
+  trashItemAtURL). A `PlaceholderReplica` (to come) implements the same interface: `PutFileAsync` creates/updates a placeholder (`CfCreatePlaceholders` /
+  `CfUpdatePlaceholder`) instead of downloading – the `IRemoteContent` it gets streams `/content` with ranges for its FETCH_DATA callback –, `Scan` reports a
+  dehydrated file with `LocalEntry.IsPlaceholder` (never uploaded; `ItemState.Placeholder` in the base), `Recycle`/`Move`/`CreateFolder` work on the sync root.
+  The engine stays the same; the choice of the replica is in `Business/SyncService.Start` (one line).
+- **The app's sync** (`Business/SyncService`, static): the engine of the signed-in account, `Status`/`Activity`/`RecentChanges`, Pause (30 min / 2 h / bis morgen
+  06:00 / until Fortsetzen: `AppSettings.PausedUntil`, a timer resumes), the limits, the answer of the guard, `RemoteFolders` for Auswahl. `SampleForSnapshots`
+  shows `SampleData` instead of an engine (snapshots, UI tests, self test).
+- **Tray-first** (`App.Start`): `--autostart` (sign-in, `AutostartService`) and `--tray` (after the setup and an update) start hidden – except the very first start
+  (`AppSettings.WindowShownOnce`: the window opens once, on the sign-in page when nobody is signed in) and after an update asked for in the window. The installer
+  option **"Beim Anmelden starten" is on by default** (`src/MatDriveDesktop.Core/installer.json` `autostart.default: true`; CI puts it into the update manifest as
+  `installer`, MatLauncher's install dialog reads it and passes `--autostart=yes|no`). The tray (`Tray/TrayIcon`, MatDesktop's `MatTray`): TRAY-01 order with
+  MatDrive's own items – MatDrive-Ordner öffnen, Im Browser öffnen, (Anmelden …), the last 5 changes (a click shows the file), Pausieren 30 Minuten / 2 Stunden /
+  bis morgen or Fortsetzen. The icon (`Tray/TrayIcons`): the mark with the state as a dot at the bottom right with a sign cut out (check, turning arrows – 4
+  pictures while syncing –, pause, dash = offline, ! = error, ring = not signed in), coloured on Windows, a template image (black) on macOS, drawn at run time.
+  Notifications only for what the person did not cause (TRAY-04): sign-in expired, mass delete waiting, space full, files arrived (opt-in).
+
+## Build / run / test
+
+- `dotnet build MatDriveDesktop.slnx` – expected: 0 warnings, 0 errors. On Windows the projects target `net10.0-windows10.0.19041.0`, elsewhere `net10.0`
+  (`DesktopTargetFramework` in `Directory.Build.props`).
+- `dotnet test tests/MatDriveDesktop.Tests` – never the real settings, Keychain, registry, network, system trash or a real sync folder: `TestData` gives every
+  test its own data folder, a token store in memory, no policies, no browser. `EngineTests` run the engine against `FakeDriveServer` (the API in memory: items,
+  versions/ETags, If-Match 428/412, 409, uploads in pieces, 507, 401, the feed with reset, the wait, device sign-in) with real folders in the temp folder:
+  both ways, adopt equal files, conflicts (also 412 between plan and upload), moves both ways (files, folders), deletes into the trash both ways, the guard
+  (restore / delete), ignored and refused names, chunked upload resumed after a break and a restart, a download resumed from its part file, 507, 401, offline,
+  feed reset, no feed, selective sync, restart on the state database, the loop picking up changes on its own, pause. `AccountTests` (detection, browser
+  sign-in of a MatDrive, app password, SyncService start/pause/sign-out, folder rules, policy), `UiTests` (headless pages light/dark, keys, the guard, sign-in,
+  Auswahl, Aktivität, snapshot, word mark, version, tray menu and pictures, no own colours, the copies unchanged), `PlatformTests` (setup, autostart, updates),
+  `UpdateChannelTests`. `MATDRIVE_SCREENSHOTS=<folder>` keeps screenshots of the UI tests.
+- **End-to-end check** (`LiveServerTests`, skipped unless `MATDRIVE_E2E_URL`, `MATDRIVE_E2E_EMAIL`, `MATDRIVE_E2E_PASSWORD` (an app password or the account's
+  password) and for the browser sign-in `MATDRIVE_E2E_ACCOUNT_PASSWORD` are set): two engines against a real standalone MatDrive in a folder of their own
+  (selective sync keeps the rest of the account away), the wait as push, the browser sign-in confirmed on `/Account/Apps/Link`. Never against Docker Desktop on the
+  owner's PC: run MatDrive natively (`git archive` of `../MatDrive` dev into a scratch folder, `dotnet run --project src/MatDrive` with
+  `ASPNETCORE_ENVIRONMENT=Development`, `ConnectionStrings__Default`, `DataDirectory`) against a throwaway Postgres on ve-docker-2
+  (`docker run -d --name mddesk-e2e-pg … -p 10.10.238.204:15562:5432 postgres:17`, removed afterwards); account `admin@example.com` / `Start12345` (the first
+  registration). Passed on 14.12.2026 against MatDrive dev `ead9c7e` (feed, wait, device sign-in).
+- **Snapshots:** `dotnet run --project src/MatDriveDesktop -- --snapshot docs/images` draws every window headless (light, dark, 1x) from `SampleData` (Anna at
+  matcloud.info, two transfers, the last changes, one refused name) with the clock 30.11.2026 14:32, version 1.0.0, computer ANNA-PC: `setup-*`,
+  `main-{overview,activity,selection,account,folder,settings,about,folded,massdelete,signin,signin-code}`, `toast`, `tray-<state>-{windows,macos}`. A new page:
+  add it to `Snapshot.cs` – and look at the pictures.
+- `MatDrive.exe --self-test <report>` checks the published (trimmed) program: JSON (settings, manifest, drive API with enums by name), SQLite (state database),
+  the local side (scan, SHA-256, a download through a part file), install options, token store, COM shortcut, every window and the tray pictures. CI runs it.
+- `MATDRIVE_DATA_DIR=<folder>` runs an own instance with its own data (settings, state database). Set the folder in Einstellungen › Ordner first.
+- **The MatCloud contract** (`src/MatDriveDesktop.Core/MatCloud/`, 1.33.0) is a COPY: never edit it here. Change it in MatCloud and copy it again with
+  `node ../MatCloud/tools/contract-copy.js src/MatDriveDesktop.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it. Only the routes a
+  standalone MatDrive has alone (device sign-in, info) are MatDrive Desktop's own (`Drive/DriveModels.cs`).
+- **MatDesktop** (`src/MatDriveDesktop/MatDesktop/`) is a COPY from MatDesign (0.5.3, `node ../MatDesign/tools/matdesktop-copy.js src/MatDriveDesktop` from its dev):
+  never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`. The macOS menu of the program is MatDesktop's (`MatAppMenu.Install` in `App.Initialize`).
+- Icons: `cd tools && npm install && node render-icons.js` renders `branding/*.svg` (copies of `../MatDrive/docs/logo`: `icon.svg` = matdrive-mark,
+  `icon-bleed.svg` = maskable, `icon-tray.svg` = mono, `logo-full.svg`) into `branding/png` and `src/MatDriveDesktop/Assets` with Playwright's headless shell
+  (never Edge/Chrome). The icon belongs to MatDrive (Matthix.Apps `docs/ICONS.md`): change it there, copy it here, render again.
+- `scripts/package-macos.sh` builds the unsigned fallback `MatDrive.app`, the update zip and the dmg (ad-hoc signature). macOS cannot be run here:
+  `docs/MACOS-CHECKS.md` lists what the owner checks on a Mac.
+
+## Map
+
+```
+src/MatDriveDesktop.Core       (no UI) models, business layer (static classes), the drive client, the sync engine, infrastructure, platform code
+  MatCloud/                    COPY of MatCloud's contract 1.33.0 (DriveContract incl. the feed, MatCloudClient, device sign-in, CloudHandoff)
+  Models/                      AppSettings (+ AccountSettings: kind, server, user, device, folder, ExcludedFolderIds, IsExpired; ServerKind), BusinessException, InstallerConfig
+  Drive/                       DriveClient (HTTP of /api/v1/drive, Bearer or Basic, ranges, If-Match, uploads, feed, wait, device sign-in, info; BandwidthLimiter),
+                               DriveModels (DriveRoutes, standalone sign-in records, DriveCredentials, DriveApiException)
+  Sync/                        SyncEngine (+ SyncOptions, PassResult, the loop, the waiter, status, activity), SyncPass (one pass), RemoteTree, StateDb,
+                               ILocalReplica (+ IRecycleBin) = THE SEAM FOR FILES ON DEMAND, FullSyncReplica, SyncRules (IgnoreRules, NameRules, SyncPath), SyncModels
+  Business/                    AccountService, SyncService, SettingsService, SecretService, SampleData, AccessPolicy (LockConfiguration, DisableCloud, DisableUpdates),
+                               AutostartService, InstallService, InstallerOptions, UpdateService, MacAppBundle
+  Infrastructure/              CloudClient (MatCloud sign-in), SettingsStore, TokenStore (DPAPI / Keychain), AppPaths, AppInfo, AppClock, Log, ProblemReports, ProcessRunner
+  Platform/                    SystemRecycleBin, FileSystemActions (+ Reveal), WindowActivation, Windows/ShellLink, Mac/ObjC, Mac/MacTrash
+src/MatDriveDesktop            (Avalonia app, MatDrive.exe)
+  App / Program                start-up, setup mode, single instance, tray-first, notifications, the sync started
+  MainWindow                   MatTitleBar (the state in the middle: pause / resume / sign in), MatNav: Übersicht, Aktivität, Auswahl; Einstellungen; foot: the account,
+                               version = Info; Ctrl/Cmd+1…3, +, settings, +B fold; closing goes through CloseToTrayOrExit
+  Pages/                       OverviewPage (tiles: state, space, account, folder; on its way; last changes; the guard's question; welcome), ActivityPage (DataTable,
+                               filter), SelectionPage (folders with ticks), SettingsPage (Konto | Ordner | Bandbreite | Allgemein | Updates | Erweitert), AboutPage (Info)
+  Tray/                        TrayIcon (MatTray, the menu), TrayIcons (the pictures of the states)
+  Controls/ Dialogs/ Setup/    from ThixGlide: PageLayout, DataTable, ListToolbar, InfoBar, StatTile, TilePanel, ActionBar, IconLabel, FormErrors; ConfirmDialog,
+                               ProblemReportDialog; MatDriveSetup
+  TrayBehavior, UpdateCoordinator, UiWatchdog, Ui, Texts, Snapshot, SelfTest
+tests/MatDriveDesktop.Tests    EngineTests, AccountTests, UiTests, PlatformTests, UpdateChannelTests, LiveServerTests; FakeDriveServer, TestData (+ TestComputer, FolderRecycleBin)
+```
+
+## Conventions
+
+- **Microsoft C# coding conventions**, file-scoped namespaces, `_camelCase` fields, human-readable names, early returns, little nesting.
+- **Models + business layer + frontend** (owner's rule): the UI never touches the state database, HTTP, files or the registry; every check (values, policies,
+  the folder) lives in the business layer. Errors are `BusinessException(message, field)`; forms show them at the `MatFormField` whose `FormErrors.Field` is that
+  field. Services are static classes; the engine is an object so that tests can run two computers.
+- **Never log or sync a secret** (token, app password) or the content of a file; the log names paths and sizes.
+- **Never lose data:** never a hard delete of something only the person has (the system's trash, the server's trash), never overwrite a local change (conflict
+  copy), never rename silently.
+- **Relational rules** (SQLite): PascalCase tables/columns; the state database is a cache of the sync (no sync ids, no tombstones): deleting it compares both
+  sides from scratch and adopts equal files by SHA-256.
+- **UI rules:** toolbar above lists, tables with `DataTable`, actions below, positive to negative; **colours only from MatDesktop's theme** (`Mat.*`); the one value
+  MatDrive gives is its accent `#8e24aa` (`UiTests.No_window_writes_a_colour_of_its_own`). German texts in `Texts.cs` / the pages.
+- **Platforms:** one code base; differences behind `OperatingSystem.IsWindows()/IsMacOS()`.
+- Edit text files with the editor tools (UTF-8): Windows PowerShell 5.1 `Get-Content`/`Set-Content` double-encode umlauts.
+
+## Versioning, branches, CI
+
+- `Directory.Build.props` holds major/minor (**0.1**). CI sets `Channel`, `BuildNumber` (GitHub run number), `BuildDate`: release `0.1.42-20261215` (main),
+  nightly `nightly-43-20261215` (dev), local `local-20261215` (everything else).
+- Branches: `main` = release, `dev` = nightly. **Commits are authored by Matthias Schmoldt only – no co-author trailers, no other names, no "generated with" lines.**
+- `.github/workflows/desktop.yml`: Windows (test, publish win-x64 single file = `MatDriveSetup.exe`, self test), macOS (test, publish osx-arm64 + osx-x64,
+  `package-macos.sh` → the unsigned fallback dmg/zip), publish (manifest `matdrive-update.json` with `installer`, rolling releases `release-channel` /
+  `nightly-channel`, versioned release `v<version>` on main). GitHub Actions must be enabled for the repository before the first push builds anything;
+  `gh workflow run desktop.yml --ref dev` works before that.
+- MatLauncher: catalog entry `matdrive` (`shortName` `drive`, repository `Real-TTX/MatDriveDesktop`, manifest `matdrive-update.json`, `cloud: true`); MatCloud app id
+  `drive`; Matthix.Apps variant `MatDriveDesktop` (docs/DESIGN.md "Releases and the launcher").

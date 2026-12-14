@@ -116,7 +116,7 @@ public sealed class PlatformTests : IDisposable
         Assert.NotNull(config.MinimizeToTray);
         Assert.Empty(config.FileTypes);
         Assert.Equal((true, true, true), (InstallerOptions.Defaults.DesktopShortcut, InstallerOptions.Defaults.Autostart, InstallerOptions.Defaults.AutomaticUpdates));
-        Assert.True(InstallerOptions.Defaults.MinimizeToTray); // the mouse glides only while MatDrive runs: into the tray by default
+        Assert.True(InstallerOptions.Defaults.MinimizeToTray); // the folder is synced only while MatDrive runs: into the tray by default
     }
 
     [Fact]
