@@ -408,7 +408,7 @@ public sealed partial class SyncEngine
                     }
 
                     RebaseSubtree(entry.Path, target);
-                    SaveBase(_base[entry.Id] with { Name = name, ParentId = parentId, Path = target });
+                    SaveAndCommit(_base[entry.Id] with { Name = name, ParentId = parentId, Path = target });
                     _consumed.Add(target);
                     _moved++;
                     changed = true;
@@ -522,6 +522,11 @@ public sealed partial class SyncEngine
                     SaveBase(entry with { Name = node.Name, ParentId = node.ParentId });
                 }
 
+                if (local.NeedsCommit)
+                {
+                    Commit(_base[entry.Id]);
+                }
+
                 return;
             }
 
@@ -540,6 +545,11 @@ public sealed partial class SyncEngine
 
             if (!localChanged && !remoteChanged)
             {
+                if (local.NeedsCommit)
+                {
+                    Commit(_base[entry.Id]);
+                }
+
                 return;
             }
 
@@ -563,7 +573,7 @@ public sealed partial class SyncEngine
 
             if (await HashOrNullAsync(local.Path) is { } sha && string.Equals(sha, node.Sha256, StringComparison.OrdinalIgnoreCase))
             {
-                SaveBase(FromNode(node, entry.Path, local));
+                SaveAndCommit(FromNode(node, entry.Path, local));
                 return;
             }
 
@@ -663,7 +673,7 @@ public sealed partial class SyncEngine
 
             if (node.Kind == EntryKind.Folder)
             {
-                SaveBase(FromNode(node, path, local));
+                SaveAndCommit(FromNode(node, path, local));
                 return;
             }
 
@@ -675,7 +685,7 @@ public sealed partial class SyncEngine
 
             if (local.Size == node.Size && await HashOrNullAsync(path) is { } sha && string.Equals(sha, node.Sha256, StringComparison.OrdinalIgnoreCase))
             {
-                SaveBase(FromNode(node, path, local));
+                SaveAndCommit(FromNode(node, path, local));
                 return;
             }
 
@@ -768,7 +778,7 @@ public sealed partial class SyncEngine
                     _replica.CreateFolder(path);
                     var local = _replica.Stat(path) ?? new LocalEntry(path, EntryKind.Folder, 0, 0);
                     _local[path] = local;
-                    SaveBase(FromNode(node, path, local));
+                    SaveAndCommit(FromNode(node, path, local));
                     Done();
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -848,7 +858,9 @@ public sealed partial class SyncEngine
                 var local = await PutAsync(node, path, expected);
                 SaveBase(FromNode(node, path, local));
                 Interlocked.Increment(ref _downloaded);
-                engine.AddActivity(ActivityKind.Downloaded, path, node.Kind == EntryKind.File ? $"Heruntergeladen ({Size(node.Size)})" : "Angelegt");
+                engine.AddActivity(ActivityKind.Downloaded, path, local.IsPlaceholder
+                    ? $"Nur online ({Size(node.Size)}) – wird beim Öffnen geladen"
+                    : node.Kind == EntryKind.File ? $"Heruntergeladen ({Size(node.Size)})" : "Angelegt");
             }
             catch (LocalChangedException)
             {
@@ -888,7 +900,7 @@ public sealed partial class SyncEngine
         private async Task<LocalEntry> PutAsync(RemoteNode node, string path, LocalEntry? expected)
         {
             var progress = new Progress(this, path, TransferDirection.Download, node.Size);
-            return await _replica.PutFileAsync(path, new RemoteFile(node.Id, node.Name, node.Size, node.ETag, node.Sha256, node.Modified), new Content(_client, node.Id),
+            return await _replica.PutFileAsync(path, new RemoteFile(node.Id, node.Name, node.Size, node.ETag, node.Sha256, node.Modified), new RemoteContent(_client, node.Id),
                 expected, progress, ct);
         }
 
@@ -936,7 +948,7 @@ public sealed partial class SyncEngine
 
                 _db.ApplyRemote([RemoteNode.From(item)], []);
                 var node = RemoteNode.From(item);
-                SaveBase(FromNode(node, path, before));
+                SaveAndCommit(FromNode(node, path, before));
                 Interlocked.Increment(ref _uploaded);
                 engine.AddActivity(upload.Base is null ? ActivityKind.Created : ActivityKind.Uploaded, path,
                     upload.Base is null ? $"Hochgeladen ({Size(item.Size)})" : $"Neue Fassung hochgeladen ({Size(item.Size)})");
@@ -956,7 +968,7 @@ public sealed partial class SyncEngine
                     && string.Equals(sha, current.Sha256, StringComparison.OrdinalIgnoreCase) && _replica.Stat(path) is { } now)
                 {
                     _db.ApplyRemote([RemoteNode.From(current)], []);
-                    SaveBase(FromNode(RemoteNode.From(current), path, now));
+                    SaveAndCommit(FromNode(RemoteNode.From(current), path, now));
                 }
                 else
                 {
@@ -993,7 +1005,7 @@ public sealed partial class SyncEngine
             var node = RemoteNode.From(current);
             if (await HashOrNullAsync(path) is { } sha && string.Equals(sha, node.Sha256, StringComparison.OrdinalIgnoreCase) && _replica.Stat(path) is { } same)
             {
-                SaveBase(FromNode(node, path, same));
+                SaveAndCommit(FromNode(node, path, same));
                 return;
             }
 
@@ -1205,7 +1217,7 @@ public sealed partial class SyncEngine
 
             var node = RemoteNode.From(item);
             _db.ApplyRemote([node], []);
-            SaveBase(FromNode(node, path, _replica.Stat(path) ?? new LocalEntry(path, EntryKind.Folder, 0, 0)));
+            SaveAndCommit(FromNode(node, path, _replica.Stat(path) ?? new LocalEntry(path, EntryKind.Folder, 0, 0)));
             engine.AddActivity(ActivityKind.Created, path, "Ordner auf dem Server angelegt");
             return item.Id;
         }
@@ -1311,6 +1323,25 @@ public sealed partial class SyncEngine
                 _base[entry.Id] = entry;
                 _basePaths[entry.Path] = entry.Id;
                 _db.SaveBase(entry);
+            }
+        }
+
+        private void SaveAndCommit(BaseEntry entry)
+        {
+            SaveBase(entry);
+            Commit(entry);
+        }
+
+        /// <summary>Both sides agree on the item: the local side records it (files on demand: a placeholder in sync). A failure costs only the in-sync mark.</summary>
+        private void Commit(BaseEntry entry)
+        {
+            try
+            {
+                _replica.Commit(entry.Path, entry);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                Log.Warning($"{entry.Path} is not marked in sync: {exception.Message}");
             }
         }
 
@@ -1438,10 +1469,5 @@ public sealed partial class SyncEngine
             }
         }
 
-        private sealed class Content(DriveClient client, long id) : IRemoteContent
-        {
-            public Task<DownloadResult> CopyToAsync(Stream destination, long offset, IProgress<long>? progress, CancellationToken ct) =>
-                client.DownloadAsync(id, destination, offset, progress, ct);
-        }
     }
 }

@@ -26,6 +26,12 @@ public sealed record AppSettings
     /// <summary>The sync is paused until then (null: not paused; <see cref="DateTimeOffset.MaxValue"/>: until "Fortsetzen").</summary>
     public DateTimeOffset? PausedUntil { get; init; }
 
+    /// <summary>
+    /// Windows: "Dateien bei Bedarf" (on, the default: placeholders, the bytes come when a file is opened) or "Alle Dateien herunterladen" (off: every file is kept
+    /// here). Without the platform's support the full sync is used anyway (<see cref="Business.FilesOnDemand.Current"/> says why).
+    /// </summary>
+    public bool FilesOnDemand { get; init; } = true;
+
     // ---- Start ------------------------------------------------------------------------------------------------------
 
     /// <summary>
@@ -104,6 +110,9 @@ public sealed record AccountSettings
 
     /// <summary>A server answered 401 on a fresh request: the sign-in expired; the account stays named until the person signs in again or out.</summary>
     public bool IsExpired { get; init; }
+
+    /// <summary>Windows: the folder registered as a cloud sync root for this account (files on demand); empty = none. Released at sign-out and uninstall.</summary>
+    public string SyncRootPath { get; init; } = "";
 
     public bool IsSignedIn => ServerUrl.Length > 0 && UserName.Length > 0;
 

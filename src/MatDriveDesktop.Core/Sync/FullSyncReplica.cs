@@ -222,6 +222,11 @@ public sealed class FullSyncReplica : ILocalReplica
         return Stat(path) ?? throw new IOException($"{path} fehlt nach dem Herunterladen.");
     }
 
+    /// <summary>A plain folder keeps nothing about the server's items.</summary>
+    public void Commit(string path, BaseEntry entry)
+    {
+    }
+
     public void StartWatching(Action<LocalChange> changed)
     {
         StopWatching();

@@ -53,12 +53,20 @@ The **macOS File Provider** (`macos/`, `scripts/release-macos.sh`, the signed re
   - **Selective sync:** `AccountSettings.ExcludedFolderIds` (the top-most unticked folders); a deselected folder's unchanged copies are removed here (they
     are on the server), changed files stay (not synced any more); ticking it again downloads it.
   - **Bandwidth:** `BandwidthLimiter` (token bucket) per direction, shared by all transfers, from `AppSettings.Upload/DownloadLimitKilobytes`.
-- **The local side is an interface: `Sync/ILocalReplica`** – the seam for **Windows files on demand** (Cloud Files API, docs/DESIGN.md). `FullSyncReplica` keeps
-  every file (plain folder, `FileSystemWatcher`, `.matdrive-part` downloads, `IRecycleBin` = `Platform/SystemRecycleBin`: SHFileOperation with undo / NSFileManager
-  trashItemAtURL). A `PlaceholderReplica` (to come) implements the same interface: `PutFileAsync` creates/updates a placeholder (`CfCreatePlaceholders` /
-  `CfUpdatePlaceholder`) instead of downloading – the `IRemoteContent` it gets streams `/content` with ranges for its FETCH_DATA callback –, `Scan` reports a
-  dehydrated file with `LocalEntry.IsPlaceholder` (never uploaded; `ItemState.Placeholder` in the base), `Recycle`/`Move`/`CreateFolder` work on the sync root.
-  The engine stays the same; the choice of the replica is in `Business/SyncService.Start` (one line).
+- **The local side is an interface: `Sync/ILocalReplica`**. `FullSyncReplica` keeps every file (plain folder, `FileSystemWatcher`, `.matdrive-part` downloads,
+  `IRecycleBin` = `Platform/SystemRecycleBin`: SHFileOperation with undo / NSFileManager trashItemAtURL). **`PlaceholderReplica`** = the **Windows files on
+  demand** (Cloud Files API, own interop in `Platform/Windows/CloudFiles/CldApi.cs`, no NuGet; docs/DESIGN.md "as built"): the folder is a cloud sync root
+  (`CloudSyncRoot.Register`: `StorageProviderSyncRootManager` – works unpackaged –, fallback `CfRegisterSyncRoot`), `CfConnectSyncRoot` with FETCH_DATA (streams
+  `/content` with a range into TRANSFER_DATA, 4 KB-aligned 1 MB pieces, progress, CANCEL_FETCH_DATA), NOTIFY_DELETE/RENAME (acknowledged, the engine decides);
+  `PutFileAsync` makes/updates a placeholder (identity `v1|f|<id>|<sha256>|<etag>`, `PlaceholderIdentity`; dehydrated on a remote change with VERIFY_IN_SYNC,
+  pinned files hydrated), `Scan` reports `LocalEntry.IsPlaceholder` (dehydrated – never uploaded) and `NeedsCommit` (a plain item in the root) and acts on
+  Explorer's pins (pinned → download, unpinned → `CfDehydratePlaceholder`), **`Commit(path, base)`** (a no-op for the full sync; the engine calls it after uploads,
+  adoptions, folders, moves and for `NeedsCommit`) converts/updates the placeholder and marks it in sync. The choice: `Business/FilesOnDemand.CreateReplica`
+  (from `SyncService.Start`): `AppSettings.FilesOnDemand` (default on) = "Dateien bei Bedarf", off = "Alle Dateien herunterladen" (the root pinned); the full
+  sync with a note (`CloudFilesRules.Decide`: Windows < 1809, not NTFS, network drive, or the registration throws). `FilesOnDemand.Release` at sign-out and
+  folder change, `ReleaseAll` in `InstallService.Uninstall`: files only online deleted, the rest reverted to plain files, the sync root unregistered
+  (`AccountSettings.SyncRootPath` remembers it). Tests never register a sync root (`FilesOnDemand.DisabledForTests`) except `CloudFilesTests` behind
+  `MATDRIVE_TEST_CFAPI=1` (a temp folder, unregistered in `finally`).
 - **The app's sync** (`Business/SyncService`, static): the engine of the signed-in account, `Status`/`Activity`/`RecentChanges`, Pause (30 min / 2 h / bis morgen
   06:00 / until Fortsetzen: `AppSettings.PausedUntil`, a timer resumes), the limits, the answer of the guard, `RemoteFolders` for Auswahl. `SampleForSnapshots`
   shows `SampleData` instead of an engine (snapshots, UI tests, self test).
@@ -83,7 +91,10 @@ The **macOS File Provider** (`macos/`, `scripts/release-macos.sh`, the signed re
   feed reset, no feed, selective sync, restart on the state database, the loop picking up changes on its own, pause. `AccountTests` (detection, browser
   sign-in of a MatDrive, app password, SyncService start/pause/sign-out, folder rules, policy), `UiTests` (headless pages light/dark, keys, the guard, sign-in,
   Auswahl, Aktivität, snapshot, word mark, version, tray menu and pictures, no own colours, the copies unchanged), `PlatformTests` (setup, autostart, updates),
-  `UpdateChannelTests`. `MATDRIVE_SCREENSHOTS=<folder>` keeps screenshots of the UI tests.
+  `UpdateChannelTests`, `CloudFilesTests` (identity, mode decision, pins, callback paths, 4 KB pieces, settings words; with **`MATDRIVE_TEST_CFAPI=1`** on
+  Windows three tests against the real Cloud Files API in `%TEMP%`: WinRT and Cf registration, hydration/pins/dehydration/uploads/deletes/renames, the app's
+  conversion of a full-sync folder, "Alle Dateien herunterladen" and the release at sign-out – run it locally after touching `PlaceholderReplica`).
+  `MATDRIVE_SCREENSHOTS=<folder>` keeps screenshots of the UI tests.
 - **End-to-end check** (`LiveServerTests`, skipped unless `MATDRIVE_E2E_URL`, `MATDRIVE_E2E_EMAIL`, `MATDRIVE_E2E_PASSWORD` (an app password or the account's
   password) and for the browser sign-in `MATDRIVE_E2E_ACCOUNT_PASSWORD` are set): two engines against a real standalone MatDrive in a folder of their own
   (selective sync keeps the rest of the account away), the wait as push, the browser sign-in confirmed on `/Account/Apps/Link`. Never against Docker Desktop on the
@@ -118,11 +129,13 @@ src/MatDriveDesktop.Core       (no UI) models, business layer (static classes), 
   Drive/                       DriveClient (HTTP of /api/v1/drive, Bearer or Basic, ranges, If-Match, uploads, feed, wait, device sign-in, info; BandwidthLimiter),
                                DriveModels (DriveRoutes, standalone sign-in records, DriveCredentials, DriveApiException)
   Sync/                        SyncEngine (+ SyncOptions, PassResult, the loop, the waiter, status, activity), SyncPass (one pass), RemoteTree, StateDb,
-                               ILocalReplica (+ IRecycleBin) = THE SEAM FOR FILES ON DEMAND, FullSyncReplica, SyncRules (IgnoreRules, NameRules, SyncPath), SyncModels
-  Business/                    AccountService, SyncService, SettingsService, SecretService, SampleData, AccessPolicy (LockConfiguration, DisableCloud, DisableUpdates),
-                               AutostartService, InstallService, InstallerOptions, UpdateService, MacAppBundle
+                               ILocalReplica (+ IRecycleBin), FullSyncReplica, PlaceholderReplica (Windows files on demand), CloudFilesRules (+ PlaceholderIdentity,
+                               LocalMode, the pure rules), SyncRules (IgnoreRules, NameRules, SyncPath), SyncModels (+ RemoteContent)
+  Business/                    AccountService, SyncService, FilesOnDemand (+ LocalModeText), SettingsService, SecretService, SampleData, AccessPolicy (LockConfiguration,
+                               DisableCloud, DisableUpdates), AutostartService, InstallService, InstallerOptions, UpdateService, MacAppBundle
   Infrastructure/              CloudClient (MatCloud sign-in), SettingsStore, TokenStore (DPAPI / Keychain), AppPaths, AppInfo, AppClock, Log, ProblemReports, ProcessRunner
-  Platform/                    SystemRecycleBin, FileSystemActions (+ Reveal), WindowActivation, Windows/ShellLink, Mac/ObjC, Mac/MacTrash
+  Platform/                    SystemRecycleBin, FileSystemActions (+ Reveal), WindowActivation, Windows/ShellLink, Windows/CloudFiles (CldApi interop,
+                               CloudSyncRoot registration), Mac/ObjC, Mac/MacTrash
 src/MatDriveDesktop            (Avalonia app, MatDrive.exe)
   App / Program                start-up, setup mode, single instance, tray-first, notifications, the sync started
   MainWindow                   MatTitleBar (the state in the middle: pause / resume / sign in), MatNav: Übersicht, Aktivität, Auswahl; Einstellungen; foot: the account,
@@ -133,7 +146,8 @@ src/MatDriveDesktop            (Avalonia app, MatDrive.exe)
   Controls/ Dialogs/ Setup/    from ThixGlide: PageLayout, DataTable, ListToolbar, InfoBar, StatTile, TilePanel, ActionBar, IconLabel, FormErrors; ConfirmDialog,
                                ProblemReportDialog; MatDriveSetup
   TrayBehavior, UpdateCoordinator, UiWatchdog, Ui, Texts, Snapshot, SelfTest
-tests/MatDriveDesktop.Tests    EngineTests, AccountTests, UiTests, PlatformTests, UpdateChannelTests, LiveServerTests; FakeDriveServer, TestData (+ TestComputer, FolderRecycleBin)
+tests/MatDriveDesktop.Tests    EngineTests, AccountTests, UiTests, PlatformTests, UpdateChannelTests, CloudFilesTests, LiveServerTests; FakeDriveServer, TestData
+                               (+ TestComputer, FolderRecycleBin)
 ```
 
 ## Conventions

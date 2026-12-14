@@ -11,8 +11,10 @@ public enum EntryKind
 /// <summary>
 /// An item of the local side as a scan sees it. <see cref="Path"/> is relative to the sync folder, with '/' and in Unicode NFC. <see cref="Mtime"/> = the last write
 /// time in UTC ticks. <see cref="IsPlaceholder"/>: the bytes are not on this computer (Windows files on demand: a dehydrated placeholder) – never uploaded.
+/// <see cref="NeedsCommit"/>: the local side wants <see cref="ILocalReplica.Commit"/> for this item even when nothing changed (files on demand: a plain file or
+/// folder in the sync root that is not a placeholder yet – e.g. after switching from the full sync).
 /// </summary>
-public sealed record LocalEntry(string Path, EntryKind Kind, long Size, long Mtime, bool IsPlaceholder = false);
+public sealed record LocalEntry(string Path, EntryKind Kind, long Size, long Mtime, bool IsPlaceholder = false, bool NeedsCommit = false);
 
 /// <summary>An item of the server as the feed or the listing said (the mirror of the server in the state database).</summary>
 public sealed record RemoteNode(long Id, long? ParentId, EntryKind Kind, string Name, long Size, string? ETag, string? Sha256, DateTimeOffset Modified, string? ModifiedBy)
@@ -61,6 +63,13 @@ public sealed record LocalChange(string Path, string? OldPath = null);
 public interface IRemoteContent
 {
     Task<Drive.DownloadResult> CopyToAsync(Stream destination, long offset, IProgress<long>? progress, CancellationToken ct);
+}
+
+/// <summary>The bytes of the item <paramref name="id"/> through the drive client (<c>GET /items/{id}/content</c> with a range).</summary>
+public sealed class RemoteContent(Drive.DriveClient client, long id) : IRemoteContent
+{
+    public Task<Drive.DownloadResult> CopyToAsync(Stream destination, long offset, IProgress<long>? progress, CancellationToken ct) =>
+        client.DownloadAsync(id, destination, offset, progress, ct);
 }
 
 /// <summary>The local file changed while a download was on its way: the engine keeps it as a conflict copy.</summary>

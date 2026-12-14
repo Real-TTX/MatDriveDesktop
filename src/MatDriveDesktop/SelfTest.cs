@@ -135,6 +135,16 @@ internal static class SelfTest
                 Ensure(File.Exists(link) && new FileInfo(link).Length > 0, "no .lnk written");
                 return Task.FromResult("");
             });
+
+            await Check("files on demand (cldapi.dll, the shell's sync root types, identities)", () =>
+            {
+                var identity = PlaceholderIdentity.ForFile(7, "\"5\"", new string('a', 64));
+                Ensure(PlaceholderIdentity.Parse(identity.ToBytes()) == identity, "identity not read back");
+                Ensure(System.Runtime.InteropServices.NativeLibrary.TryLoad("cldapi.dll", out var library), "cldapi.dll missing");
+                System.Runtime.InteropServices.NativeLibrary.Free(library);
+                Ensure(OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763) && Core.Platform.Windows.CloudFiles.CloudSyncRoot.ProjectionWorks(), "the WinRT projection of StorageProvider is gone");
+                return Task.FromResult(CloudFilesRules.Decide(FilesOnDemand.Probe(AppPaths.DataDirectory), true).Mode.ToString());
+            });
         }
 
         await Check("windows and bindings", async () =>

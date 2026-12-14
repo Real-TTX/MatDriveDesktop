@@ -17,6 +17,7 @@ public sealed class SelectionPage : UserControl, IDrivePage
 {
     private readonly StackPanel _folders = new() { Spacing = 2 };
     private readonly InfoBar _message = new();
+    private readonly InfoBar _modeHint = new();
     private readonly TextBlock _empty = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false }.Themed("MatText.Muted");
     private readonly Button _applyButton = PageLayout.Primary("check", "Übernehmen");
     private readonly Button _allButton = PageLayout.Button("list-checks", "Alle auswählen");
@@ -51,6 +52,7 @@ public sealed class SelectionPage : UserControl, IDrivePage
                                    "Dateien direkt in MatDrive sind immer hier.",
                             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
                         }.Themed("MatText.Muted")),
+                    _modeHint,
                     _message,
                     new Border { Margin = new Thickness(0, 16, 0, 0), Child = new StackPanel { Children = { _empty, _folders } } }.Themed("MatCard"),
                     new ActionBar { Margin = new Thickness(0, 16, 0, 0), Children = { _applyButton, _allButton } },
@@ -73,6 +75,15 @@ public sealed class SelectionPage : UserControl, IDrivePage
         {
             var account = AccountService.Current;
             var excluded = account.ExcludedFolderIds.ToHashSet();
+            if (SyncService.LocalMode.Mode == LocalMode.OnDemand)
+            {
+                _modeHint.Show("Dateien bei Bedarf sind an: ausgewählte Ordner stehen im Explorer, ihre Dateien werden erst beim Öffnen geladen. " +
+                               "Im Explorer hält „Immer auf diesem Gerät behalten“ einen Ordner hier, „Speicherplatz freigeben“ gibt ihn wieder frei.", InfoSeverity.Info);
+            }
+            else
+            {
+                _modeHint.Hide();
+            }
             _list = SyncService.RemoteFolders();
             _folders.Children.Clear();
             _boxes.Clear();

@@ -17,6 +17,11 @@ Menüleiste und gleicht im Hintergrund ab, wie Dropbox oder OneDrive.
   nicht neu hochgeladen; Versionen und Freigaben bleiben am Element.
 - **Große Dateien** gehen in Stücken von 8 MB und setzen nach einem Abbruch (oder einem Neustart) dort fort, wo sie waren; Downloads ebenso.
   Höchstens vier Übertragungen zugleich, kleine zuerst; eine **Bandbreitengrenze** für Hoch- und Herunterladen (Einstellungen › Bandbreite).
+- **Dateien bei Bedarf (Windows):** der Ordner ist ein Cloud-Ordner im Explorer (mit eigenem Eintrag im Navigationsbereich und dem Status jeder
+  Datei). Dateien liegen als Platzhalter da und werden erst beim Öffnen geladen; Rechtsklick › **„Immer auf diesem Gerät behalten“** lädt eine
+  Datei oder einen Ordner herunter, **„Speicherplatz freigeben“** entfernt die Kopie hier wieder. Wer lieber alles hier hat, wählt in
+  Einstellungen › Ordner **„Alle Dateien herunterladen“**. Kann das Laufwerk keine Platzhalter (FAT/exFAT, Netzlaufwerk, Windows vor 1809),
+  liegt jede Datei im Ordner – die Einstellungen sagen warum.
 - **Auswahl:** Ordner, die nur auf dem Server bleiben sollen, einfach abhaken – Platz gespart, im Browser weiter da.
 - **Pausieren** für 30 Minuten, 2 Stunden oder bis morgen – im Infobereich, in der Titelleiste oder in der Übersicht.
 - **Ehrlich bei Problemen:** Namen, die Windows oder der Server nicht erlauben (`< > : " / \ | ? *`, Punkt oder Leerzeichen am Ende), werden
@@ -57,12 +62,14 @@ Das Symbol im Infobereich (Windows) und in der Menüleiste (macOS):
 - **macOS:** `MatDrive-macOS-arm64.dmg` (Apple Silicon) bzw. `-x64.dmg` (Intel), MatDrive nach „Programme“ ziehen.
 
 Beim ersten Start öffnet sich das Fenster zum Anmelden; danach lebt MatDrive im Infobereich. Der Ordner ist `%USERPROFILE%\MatDrive` bzw.
-`~/MatDrive` (Einstellungen › Ordner).
+`~/MatDrive` (Einstellungen › Ordner; dort auch „Dateien bei Bedarf“ / „Alle Dateien herunterladen“).
 
 ## Grenzen (erste Version)
 
-- **Dateien bei Bedarf** (Windows: Platzhalter im Explorer, erst beim Öffnen geladen; macOS: File Provider im Finder) kommen mit einem der
-  nächsten Updates – bis dahin liegt jede Datei hier.
+- **Dateien bei Bedarf auf dem Mac** (File Provider im Finder) kommen mit einem der nächsten Updates – bis dahin liegt jede Datei hier.
+- Beim **Abmelden** (und Deinstallieren) unter Windows wird der Cloud-Ordner wieder ein normaler Ordner: heruntergeladene Dateien bleiben,
+  Dateien, die nur online waren, verschwinden aus ihm (sie bleiben auf dem Server).
+- Im Explorer gibt es noch keine Einträge „Link kopieren“ / „Im Browser öffnen“.
 - Ein Konto zur Zeit; geteilte Laufwerke (Shared Drives) noch nicht, nur „Meine Ablage“.
 - Eine Umbenennung nur der Groß-/Kleinschreibung auf diesem Computer wird unter Windows und macOS nicht erkannt.
 

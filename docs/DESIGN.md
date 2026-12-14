@@ -98,7 +98,8 @@ ThixGlide. Two projects + tests: `src/MatDriveDesktop.Core` (no UI), `src/MatDri
 - Tray icon states: aktuell (check), synchronisiert (arrows, animated), pausiert, offline, Fehler, nicht angemeldet. Tray menu: MatDrive-Ordner öffnen,
   Im Browser öffnen, the last 5 changes, Pause 30 min / 2 h / bis morgen / Fortsetzen, Einstellungen …, Beenden.
 - Window pages: Übersicht (state, space used/total, account, folder), Aktivität (list of transfers and changes, errors), Auswahl (selective sync: tick folders;
-  on Windows on-demand also "Immer auf diesem Gerät"), Einstellungen (Konto/Server, Ordner, Dateien bei Bedarf, Bandbreite, Autostart, Updates, Info).
+  with files on demand a hint that Explorer's "Immer auf diesem Gerät behalten" keeps a folder here), Einstellungen (Konto/Server, Ordner with "Dateien bei
+  Bedarf" / "Alle Dateien herunterladen", Bandbreite, Autostart, Updates, Info).
 
 ### Sync engine (`Core/Sync`)
 
@@ -134,6 +135,51 @@ ThixGlide. Two projects + tests: `src/MatDriveDesktop.Core` (no UI), `src/MatDri
   with overlay-less files and a note in the settings.
 - Context menu entries (Explorer, `IExplorerCommand` via the sync root's registration or the classic shell verbs): "Link kopieren", "Im Browser öffnen",
   "Versionen …" (opens the browser on the item).
+
+As built (14.12.2026, `Sync/PlaceholderReplica`, `Platform/Windows/CloudFiles`, `Business/FilesOnDemand`):
+
+- **Registration works unpackaged with WinRT.** `StorageProviderSyncRootManager.Register` succeeds for the unpackaged MatDrive (checked on Windows 11
+  26300, from a process without package identity): it writes the shell's key `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager\
+  MatDrive!<SID>!<account key>` with `NamespaceCLSID` (the navigation pane entry), `DisplayNameResource` "MatDrive", `IconResource` `<MatDrive.exe>,0`,
+  `RecycleBinUrl` (MatCloud `<server>/Drive/Trash`, MatDrive `<server>/drive/trash`) and `UserSyncRoots\<SID>` = the folder. `CfRegisterSyncRoot` is the fallback
+  when WinRT refuses (it works too – tested – but without the shell's extras). `GetCurrentSyncRoots` lists only the caller package's roots (none for us): the
+  uninstall reads the SyncRootManager keys instead. Policies: hydration **Full**, population **AlwaysFull** (the engine makes every placeholder, no
+  FETCH_PLACEHOLDERS), in-sync tracking of files only (creation/last write/attributes; folders are not tracked, so a new child never marks a folder pending),
+  no hard links, pinning allowed.
+- **Connect:** `CfConnectSyncRoot` with FETCH_DATA, CANCEL_FETCH_DATA, NOTIFY_DELETE, NOTIFY_RENAME (`[UnmanagedCallersOnly]` callbacks, the replica found through a
+  `GCHandle` in the callback context), flags `REQUIRE_FULL_FILE_PATH | BLOCK_SELF_IMPLICIT_HYDRATION` (a read of MatDrive itself – a hash, a scan – never
+  downloads by accident). The process sets `RtlSetProcessPlaceholderCompatibilityMode(PHCM_EXPOSE_PLACEHOLDERS)`, and the scan lists with `FindFirstFileExW`, so
+  the cloud reparse tag (`0x9000x01A`) tells placeholders from plain files and links.
+- **Identity** of a placeholder = UTF-8 `v1|f|<item id>|<sha256>|<etag>` (folders `v1|d|<id>||`), max 4 KB (`PlaceholderIdentity`). A placeholder in sync
+  answers `HashAsync` with the identity's SHA-256 (move detection without downloading).
+- **FETCH_DATA** copies what it needs and returns; a task streams `GET /content` from the required offset rounded down to 4 KB (a range request) into 1 MB pieces
+  of a 4 KB-aligned buffer → `CfExecute(TRANSFER_DATA)` (the last piece may end the file unaligned), `CfReportProviderProgress` after each, CANCEL_FETCH_DATA
+  cancels it; a failure answers TRANSFER_DATA with `STATUS_UNSUCCESSFUL`. A response with another ETag than the identity (a newer version) kicks a pass, which
+  brings the placeholder to the new version. NOTIFY_DELETE / NOTIFY_RENAME are acknowledged at once (`ACK_DELETE` / `ACK_RENAME`); the rename is a move hint
+  for the engine, which decides in its next pass.
+- **Engine seam:** `ILocalReplica.Commit(path, base)` (no-op for the full sync) is called after an upload, an adoption (equal SHA-256), a folder made or found,
+  a local move applied on the server, and for unchanged items the scan reports with `LocalEntry.NeedsCommit` (a plain file/folder in the sync root – e.g. a
+  folder that was synced fully before): `CfConvertToPlaceholder` (MARK_IN_SYNC) or `CfUpdatePlaceholder` with the new identity. Writing over a placeholder (an
+  editor's save) replaces it with a plain file: it is uploaded and converted again.
+- **Remote change** of a file: `CfUpdatePlaceholder(new size/time, identity, DEHYDRATE | MARK_IN_SYNC | VERIFY_IN_SYNC)` – a hydrated file that changed here
+  meanwhile fails the verify → `LocalChangedException` → conflict copy. A pinned file (own pin, a pinned folder above, or "Alle Dateien herunterladen") is
+  unpinned for the update, pinned again and hydrated at once (`CfHydratePlaceholder` through our own FETCH_DATA). An open file refuses to be dehydrated: the
+  pass notes it and tries again later.
+- **Pins** (Explorer): the watcher includes attribute changes; the scan acts – `FILE_ATTRIBUTE_PINNED` on a dehydrated file → downloaded in the background (2 at
+  once), `FILE_ATTRIBUTE_UNPINNED` on a hydrated file in sync → `CfDehydratePlaceholder`, then the pin state is set back to unspecified (so opening the file
+  later keeps it here instead of being freed again).
+- **Removed on the server:** a dehydrated placeholder is deleted (its bytes were never here; the server has its trash), a hydrated one is reverted
+  (`CfRevertPlaceholder`) and goes into the recycle bin as a plain file.
+- **Modes** (`CloudFilesRules.Decide`): "Dateien bei Bedarf" (default) or "Alle Dateien herunterladen" (= the same sync root with the root pinned recursively;
+  switching back unpins it, the files stay). Full sync with a note in Einstellungen › Ordner when Windows is older than 1809, the volume is not NTFS, the folder
+  is on a network drive, or the registration/connection throws.
+- **Release** (`FilesOnDemand.Release`, at sign-out, a folder change and the setup's `--uninstall`): files only online are deleted, the rest reverted to plain
+  files, then the sync root unregistered (WinRT and Cf) – the folder stays a normal folder with what was on this computer.
+- Not built (optional, skipped): the Explorer entries "Link kopieren" / "Im Browser öffnen" (they need a way from the shell into the running app or a per-item link).
+- Tests: `CloudFilesTests` – the rules everywhere; with `MATDRIVE_TEST_CFAPI=1` on Windows a real sync root in `%TEMP%` (WinRT and Cf registration; the
+  engine against `FakeDriveServer`: placeholders only, hydration of a 3 MB file in pieces by another process, pin → download, unpin → freed, remote updates,
+  an edit uploaded and in sync again, a new file/folder converted, removed there, deleted and renamed here; the app path: a fully synced folder converted,
+  "Alle Dateien herunterladen", sign-out releasing it). Passed on 14.12.2026 on Windows 11 26300.
 
 ### macOS: File Provider
 

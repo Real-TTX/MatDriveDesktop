@@ -112,6 +112,8 @@ public static class InstallService
         AutostartService.RemoveEntry();
         log("Autostart entfernt");
 
+        FilesOnDemand.ReleaseAll(log); // the cloud folder (files on demand) is unregistered; the folder stays with what is on this computer
+
         DeleteFile(StartMenuShortcut);
         DeleteFile(DesktopShortcut);
         log("Verknüpfungen entfernt");

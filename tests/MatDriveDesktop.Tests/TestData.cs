@@ -29,6 +29,7 @@ internal sealed class TestData : IDisposable
         AccountService.HandlerForTests = null;
         SyncService.RecycleBinForTests = new FolderRecycleBin(Path.Combine(Folder, "trash-of-the-app"));
         SyncService.SampleForSnapshots = null;
+        FilesOnDemand.DisabledForTests = true; // never a cloud sync root (CloudFilesTests registers one in a temp folder on purpose)
         Ui.OpenExternalForTests = _ => { }; // never a real browser or folder
         FileSystemActions.ForTests = (_, _) => { };
         ProcessRunner.ForTests = (_, _) => new ProcessResult(0, "", "");

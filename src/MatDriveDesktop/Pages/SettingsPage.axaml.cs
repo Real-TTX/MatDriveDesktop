@@ -51,13 +51,16 @@ public partial class SettingsPage : UserControl, IDrivePage
         DownloadLimitBox.ValueChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { DownloadLimitKilobytes = (int)(DownloadLimitBox.Value ?? 0) }));
         CheckUpdatesSwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { CheckForUpdates = CheckUpdatesSwitch.IsChecked == true }));
         AutoInstallSwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { InstallUpdatesAutomatically = AutoInstallSwitch.IsChecked == true }));
-        OnDemandRow.Description = OperatingSystem.IsWindows()
-            ? "Kommt mit einem der nächsten Updates: Dateien liegen als Platzhalter im Explorer und werden erst beim Öffnen geladen („Immer auf diesem Gerät behalten“ / „Speicherplatz freigeben“). Bis dahin liegt jede Datei hier."
-            : "Kommt mit einem der nächsten Updates (File Provider im Finder). Bis dahin liegt jede Datei hier.";
+        OnDemandChoice.IsCheckedChanged += (_, _) => ChooseFilesOnDemand(OnDemandChoice, true);
+        AllLocalChoice.IsCheckedChanged += (_, _) => ChooseFilesOnDemand(AllLocalChoice, false);
         IgnoreRow.Description = string.Join(", ", IgnoreRules.Patterns) + " – und Namen, die Windows oder der Server nicht erlauben (< > : \" / \\ | ? *, Punkt oder Leerzeichen am Ende): sie stehen unter Aktivität.";
 
         SettingsService.Changed += (_, _) => Ui.Post(Load);
-        SyncService.StatusChanged += (_, _) => Ui.Post(LoadAccount);
+        SyncService.StatusChanged += (_, _) => Ui.Post(() =>
+        {
+            LoadAccount();
+            LoadLocalMode();
+        });
         UpdateCoordinator.Checked += (_, result) => ShowUpdateResult(result);
         Load();
     }
@@ -100,6 +103,10 @@ public partial class SettingsPage : UserControl, IDrivePage
             var folder = AccountService.FolderOf(settings.Account);
             FolderRow.Description = folder;
             OpenFolderButton.IsEnabled = Directory.Exists(folder);
+            OnDemandChoice.IsChecked = settings.FilesOnDemand;
+            AllLocalChoice.IsChecked = !settings.FilesOnDemand;
+            OnDemandChoice.IsEnabled = AllLocalChoice.IsEnabled = !locked;
+            LoadLocalMode();
 
             CheckUpdatesSwitch.IsChecked = settings.CheckForUpdates;
             AutoInstallSwitch.IsChecked = settings.InstallUpdatesAutomatically;
@@ -161,6 +168,37 @@ public partial class SettingsPage : UserControl, IDrivePage
         StateText.Text = SyncService.IsPaused ? SyncService.PausedMessage() : status.Message;
         LastSyncText.Text = status.LastSync is { } last ? Ui.FormatDateTime(last) : "–";
         SignInAgainButton.IsVisible = account.IsExpired;
+    }
+
+    /// <summary>"Dateien auf diesem Computer": what the choice means here and – when the platform could not – why every file lies in the folder.</summary>
+    private void LoadLocalMode()
+    {
+        var view = LocalModeText.For(SettingsService.Get(), SyncService.LocalMode);
+        OnDemandChoices.IsVisible = view.ShowChoices;
+        OnDemandRow.Description = view.Description;
+        if (view.Note is { } note)
+        {
+            OnDemandNote.Show(note, InfoSeverity.Warning);
+        }
+        else
+        {
+            OnDemandNote.Hide();
+        }
+    }
+
+    private async void ChooseFilesOnDemand(RadioButton choice, bool filesOnDemand)
+    {
+        if (_isLoading || choice.IsChecked != true || SettingsService.Get().FilesOnDemand == filesOnDemand)
+        {
+            return;
+        }
+
+        Apply(() => SettingsService.Update(settings => settings with { FilesOnDemand = filesOnDemand }));
+        if (SettingsService.Get().FilesOnDemand == filesOnDemand && AccountService.IsSignedIn)
+        {
+            await SyncService.RestartAsync();
+            LoadLocalMode();
+        }
     }
 
     private void Apply(Action change)
@@ -323,9 +361,7 @@ public partial class SettingsPage : UserControl, IDrivePage
 
     private async void OnSignOutClick(object? sender, RoutedEventArgs e)
     {
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Abmelden?",
-                "MatDrive gleicht nicht mehr ab. Der Ordner bleibt mit allen Dateien auf diesem Computer – nur nicht mehr verbunden. Auf dem Server ändert sich nichts.",
-                "Abmelden", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Abmelden?", LocalModeText.SignOutQuestion(SyncService.LocalMode), "Abmelden", isDestructive: true))
         {
             return;
         }

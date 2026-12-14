@@ -267,6 +267,7 @@ public static class AccountService
     {
         var account = Current;
         await SyncService.StopAsync();
+        FilesOnDemand.Release(account); // Windows: the cloud folder becomes a plain folder (what was only online goes, the rest stays)
         if (account.Kind == ServerKind.MatCloud && account.IsSignedIn && ReadSecret(account) is { } token)
         {
             try
@@ -341,6 +342,7 @@ public static class AccountService
             DeviceId = deviceId,
             Folder = previous.Folder,
             ExcludedFolderIds = previous.Key == KeyOf(url, userName) ? previous.ExcludedFolderIds : [],
+            SyncRootPath = previous.SyncRootPath,
         };
         SecretService.Save(SecretPrefix + account.Key, secret);
         SettingsService.UpdateAccount(_ => account);

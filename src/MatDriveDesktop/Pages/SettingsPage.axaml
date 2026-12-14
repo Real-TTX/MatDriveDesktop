@@ -126,9 +126,14 @@
                   </Button>
                 </StackPanel>
               </mat:MatSettingRow>
-              <mat:MatSettingRow x:Name="OnDemandRow" Title="Dateien bei Bedarf">
-                <ToggleSwitch x:Name="OnDemandSwitch" OnContent="" OffContent="" IsEnabled="False" AutomationProperties.Name="Dateien bei Bedarf" />
+              <!-- Windows: files on demand (Cloud Files API) or every file here; macOS: the File Provider or the plain folder (text only) -->
+              <mat:MatSettingRow x:Name="OnDemandRow" Title="Dateien auf diesem Computer">
+                <StackPanel x:Name="OnDemandChoices" Spacing="6">
+                  <RadioButton x:Name="OnDemandChoice" GroupName="LocalMode" Content="Dateien bei Bedarf" AutomationProperties.Name="Dateien bei Bedarf" />
+                  <RadioButton x:Name="AllLocalChoice" GroupName="LocalMode" Content="Alle Dateien herunterladen" AutomationProperties.Name="Alle Dateien herunterladen" />
+                </StackPanel>
               </mat:MatSettingRow>
+              <controls:InfoBar x:Name="OnDemandNote" Margin="0,8,0,0" />
               <mat:MatSettingRow Title="Nie abgeglichen" BorderThickness="0" x:Name="IgnoreRow">
                 <TextBlock Text="" />
               </mat:MatSettingRow>

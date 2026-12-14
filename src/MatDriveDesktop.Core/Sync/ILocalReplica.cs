@@ -3,7 +3,7 @@ namespace MatDriveDesktop.Core.Sync;
 /// <summary>
 /// The local side of the sync – everything the engine does to the sync folder goes through here, so that another way of keeping the files can take its place:
 /// <see cref="FullSyncReplica"/> keeps every file in the folder (Windows' full-sync mode, macOS without the File Provider, every test); the Windows files on
-/// demand (Cloud Files API, a cloud sync root with placeholders, docs/DESIGN.md) come as a second implementation of this interface (a <c>PlaceholderReplica</c>):
+/// demand (Cloud Files API, a cloud sync root with placeholders, docs/DESIGN.md) are the second implementation of this interface (<see cref="PlaceholderReplica"/>):
 /// <see cref="PutFileAsync"/> then makes or updates a placeholder (<c>CfCreatePlaceholders</c> / <c>CfUpdatePlaceholder</c>) instead of downloading – the
 /// <see cref="IRemoteContent"/> it gets is what its FETCH_DATA callback streams with ranges –, <see cref="Scan"/> reports a dehydrated file with
 /// <see cref="LocalEntry.IsPlaceholder"/> (the engine never uploads it, its state is <see cref="ItemState.Placeholder"/>), and a hydrated file that changed is an
@@ -47,6 +47,12 @@ public interface ILocalReplica : IDisposable
     /// must not exist) a <see cref="LocalChangedException"/> leaves it untouched. Answers the item as it is now.
     /// </summary>
     Task<LocalEntry> PutFileAsync(string path, RemoteFile file, IRemoteContent content, LocalEntry? expected, IProgress<long>? progress, CancellationToken ct);
+
+    /// <summary>
+    /// Both sides agree on the item now (uploaded, adopted with equal bytes, a folder made or found, or <see cref="LocalEntry.NeedsCommit"/>): the local side records
+    /// it. Files on demand: the item becomes a placeholder with the server's identity (id, ETag, SHA-256) and is marked in sync. The full sync does nothing.
+    /// </summary>
+    void Commit(string path, BaseEntry entry);
 
     /// <summary>Reports changes in the folder (debounced by the engine). Changes the engine makes itself are reported too: a pass that finds nothing to do is cheap.</summary>
     void StartWatching(Action<LocalChange> changed);

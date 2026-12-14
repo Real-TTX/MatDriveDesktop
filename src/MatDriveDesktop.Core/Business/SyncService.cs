@@ -6,8 +6,8 @@ using MatDriveDesktop.Core.Sync;
 namespace MatDriveDesktop.Core.Business;
 
 /// <summary>
-/// The sync of the app: one <see cref="SyncEngine"/> for the signed-in account and its folder (a <see cref="FullSyncReplica"/> – the place where the Windows files
-/// on demand will choose their own <see cref="ILocalReplica"/>), started and stopped with the account, paused and resumed (Pause 30 min / 2 h / bis morgen in the
+/// The sync of the app: one <see cref="SyncEngine"/> for the signed-in account and its folder (the local side chosen by <see cref="FilesOnDemand.CreateReplica"/>:
+/// placeholders on Windows, else the full sync), started and stopped with the account, paused and resumed (Pause 30 min / 2 h / bis morgen in the
 /// tray: <see cref="AppSettings.PausedUntil"/>), the bandwidth limits of the settings, the answer to the mass-delete guard. The UI reads <see cref="Status"/>,
 /// <see cref="Activity"/> and <see cref="RecentChanges"/> and listens to <see cref="StatusChanged"/> and <see cref="ActivityAdded"/>.
 /// </summary>
@@ -64,6 +64,9 @@ public static class SyncService
         Activity.Where(a => a.Kind is ActivityKind.Downloaded or ActivityKind.Uploaded or ActivityKind.Created or ActivityKind.Moved or ActivityKind.DeletedHere
             or ActivityKind.DeletedThere or ActivityKind.Conflict && a.Path.Length > 0).Take(count).ToList();
 
+    /// <summary>How the local side keeps the files (Windows files on demand, every file here, the plain full sync) and why, when it is not what was asked for.</summary>
+    public static LocalModeDecision LocalMode => FilesOnDemand.Current;
+
     /// <summary>The synced folder of the account.</summary>
     public static string Folder => AccountService.FolderOf(AccountService.Current);
 
@@ -99,7 +102,7 @@ public static class SyncService
             ApplyLimits(settings);
             client.UploadLimit = Upload;
             client.DownloadLimit = Download;
-            var replica = new FullSyncReplica(AccountService.FolderOf(account), RecycleBinForTests ?? new Platform.SystemRecycleBin());
+            var replica = FilesOnDemand.CreateReplica(account, settings, client, RecycleBinForTests ?? new Platform.SystemRecycleBin());
             var engine = new SyncEngine(client, replica, new SyncOptions
             {
                 StateDbFile = StateDbFile(account),
