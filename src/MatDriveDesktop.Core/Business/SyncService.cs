@@ -17,6 +17,7 @@ public static class SyncService
     private static readonly BandwidthLimiter Upload = new(0);
     private static readonly BandwidthLimiter Download = new(0);
     private static SyncEngine? _engine;
+    private static FileProviderSession? _fileProvider;
     private static Timer? _resumeTimer;
     private static bool _settingsHooked;
 
@@ -49,6 +50,11 @@ public static class SyncService
                 return engine.Status;
             }
 
+            if (_fileProvider is { } fileProvider)
+            {
+                return fileProvider.Status;
+            }
+
             var account = AccountService.Current;
             return account.IsSignedIn && account.IsExpired
                 ? new SyncStatus(SyncState.SignedOut, "Anmeldung abgelaufen – bitte neu anmelden")
@@ -57,18 +63,24 @@ public static class SyncService
     }
 
     /// <summary>The newest lines first.</summary>
-    public static IReadOnlyList<ActivityEntry> Activity => SampleForSnapshots?.Activity ?? _engine?.Activity ?? [];
+    public static IReadOnlyList<ActivityEntry> Activity => SampleForSnapshots?.Activity ?? _engine?.Activity ?? _fileProvider?.Activity ?? [];
 
     /// <summary>The last changes of files (the tray shows five).</summary>
     public static IReadOnlyList<ActivityEntry> RecentChanges(int count = 5) =>
         Activity.Where(a => a.Kind is ActivityKind.Downloaded or ActivityKind.Uploaded or ActivityKind.Created or ActivityKind.Moved or ActivityKind.DeletedHere
-            or ActivityKind.DeletedThere or ActivityKind.Conflict && a.Path.Length > 0).Take(count).ToList();
+            or ActivityKind.DeletedThere or ActivityKind.Conflict or ActivityKind.Changed && a.Path.Length > 0).Take(count).ToList();
+
+    /// <summary>macOS: the system's File Provider keeps the files; MatDrive only tells Finder about changes (<see cref="FileProviderSession"/>).</summary>
+    public static bool IsFileProvider => _fileProvider is not null;
+
+    /// <summary>macOS: the File Provider is switched off in System Settings – the window and the tray say how to turn it on.</summary>
+    public static bool FinderNeedsEnabling => _fileProvider?.NeedsEnabling == true;
 
     /// <summary>How the local side keeps the files (Windows files on demand, every file here, the plain full sync) and why, when it is not what was asked for.</summary>
     public static LocalModeDecision LocalMode => FilesOnDemand.Current;
 
-    /// <summary>The synced folder of the account.</summary>
-    public static string Folder => AccountService.FolderOf(AccountService.Current);
+    /// <summary>The synced folder of the account (macOS with the File Provider: the folder Finder shows, <c>~/Library/CloudStorage/MatDrive-…</c>).</summary>
+    public static string Folder => _fileProvider?.FolderUrl ?? AccountService.FolderOf(AccountService.Current);
 
     public static string StateDbFile(AccountSettings account) => Path.Combine(AppPaths.DataDirectory, $"sync-{account.Key}.db");
 
@@ -88,7 +100,7 @@ public static class SyncService
 
         lock (Gate)
         {
-            if (_engine is not null)
+            if (_engine is not null || _fileProvider is not null)
             {
                 return;
             }
@@ -96,6 +108,12 @@ public static class SyncService
             if (AccountService.CreateClient(account) is not { } client)
             {
                 Log.Warning("The secret of the account is gone: signed out");
+                return;
+            }
+
+            if (FileProviderMode.Control() is { } control)
+            {
+                StartFileProvider(account, client, control, settings);
                 return;
             }
 
@@ -124,19 +142,58 @@ public static class SyncService
         }
     }
 
+    /// <summary>
+    /// macOS with the File Provider: no engine on ~/MatDrive – the account goes to the extension, the domain is added, and the wait for changes tells Finder
+    /// (<see cref="FileProviderSession"/>). Called under <see cref="Gate"/>.
+    /// </summary>
+    private static void StartFileProvider(AccountSettings account, DriveClient client, Platform.Mac.FileProviderControl control, AppSettings settings)
+    {
+        if (FileProviderMode.AccountFor(account, AccountService.SecretOf(account)) is not { } fileProviderAccount)
+        {
+            Log.Warning("The secret of the account is gone: signed out");
+            return;
+        }
+
+        var session = new FileProviderSession(client, control, fileProviderAccount, account.Key, account.UserName, FileProviderOptionsForTests);
+        session.StatusChanged += (_, status) => Raise(status);
+        session.ActivityAdded += (_, entry) => ActivityAdded?.Invoke(null, entry);
+        session.SignedOut += (_, _) =>
+        {
+            AccountService.MarkExpired();
+            _ = StopAsync();
+        };
+        _fileProvider = session;
+        session.SetPaused(IsPaused);
+        session.Start();
+        ScheduleResume(settings.PausedUntil);
+        Log.Info($"File Provider started for {account.ServerUrl}");
+    }
+
+    /// <summary>Tests: short waits for the File Provider session.</summary>
+    internal static FileProviderSessionOptions? FileProviderOptionsForTests { get; set; }
+
     public static async Task StopAsync()
     {
         SyncEngine? engine;
+        FileProviderSession? fileProvider;
         lock (Gate)
         {
             engine = _engine;
             _engine = null;
+            fileProvider = _fileProvider;
+            _fileProvider = null;
         }
 
         if (engine is not null)
         {
-            await engine.DisposeAsync();
+            await engine.DisposeAsync().ConfigureAwait(false);
             Log.Info("Sync stopped");
+        }
+
+        if (fileProvider is not null)
+        {
+            await fileProvider.DisposeAsync().ConfigureAwait(false);
+            Log.Info("File Provider session stopped");
         }
 
         Raise(Status);
@@ -150,14 +207,19 @@ public static class SyncService
     }
 
     /// <summary>A pass now ("Jetzt abgleichen", the network is back).</summary>
-    public static void Kick() => _engine?.Kick();
+    public static void Kick()
+    {
+        _engine?.Kick();
+        _fileProvider?.Kick();
+    }
 
-    /// <summary>Pauses for a while (null: until "Fortsetzen").</summary>
+    /// <summary>Pauses for a while (null: until "Fortsetzen"). With the File Provider: Finder is no longer told about changes of the server meanwhile.</summary>
     public static void Pause(TimeSpan? duration)
     {
         var until = duration is { } span ? DateTimeOffset.Now + span : DateTimeOffset.MaxValue;
         SettingsService.SetPausedUntil(until);
         _engine?.SetPaused(true);
+        _fileProvider?.SetPaused(true);
         ScheduleResume(until);
     }
 
@@ -174,6 +236,7 @@ public static class SyncService
         _resumeTimer?.Dispose();
         _resumeTimer = null;
         _engine?.SetPaused(false);
+        _fileProvider?.SetPaused(false);
     }
 
     /// <summary>The answer to the mass-delete guard (true: delete; false: restore).</summary>
@@ -228,7 +291,7 @@ public static class SyncService
 
     private static void Raise(SyncStatus status)
     {
-        if (status.State != SyncState.Paused && IsPaused && _engine is not null)
+        if (status.State != SyncState.Paused && IsPaused && (_engine is not null || _fileProvider is not null))
         {
             status = status with { State = SyncState.Paused, Message = PausedMessage() };
         }

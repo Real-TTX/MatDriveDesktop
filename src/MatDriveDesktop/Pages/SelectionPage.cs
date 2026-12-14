@@ -25,9 +25,12 @@ public sealed class SelectionPage : UserControl, IDrivePage
     private IReadOnlyList<RemoteFolder> _list = [];
     private bool _loading;
 
+    private readonly Border _card;
+
     public SelectionPage()
     {
         this.Use(BackgroundProperty, "Mat.Surface");
+        _card = new Border { Margin = new Thickness(0, 16, 0, 0), Child = new StackPanel { Children = { _empty, _folders } } }.Themed("MatCard");
         _applyButton.Click += (_, _) => Apply();
         _allButton.Click += (_, _) =>
         {
@@ -54,7 +57,7 @@ public sealed class SelectionPage : UserControl, IDrivePage
                         }.Themed("MatText.Muted")),
                     _modeHint,
                     _message,
-                    new Border { Margin = new Thickness(0, 16, 0, 0), Child = new StackPanel { Children = { _empty, _folders } } }.Themed("MatCard"),
+                    _card,
                     new ActionBar { Margin = new Thickness(0, 16, 0, 0), Children = { _applyButton, _allButton } },
                 },
             },
@@ -75,6 +78,20 @@ public sealed class SelectionPage : UserControl, IDrivePage
         {
             var account = AccountService.Current;
             var excluded = account.ExcludedFolderIds.ToHashSet();
+            if (SyncService.IsFileProvider)
+            {
+                // macOS File Provider: Finder decides what lies on this Mac – there is nothing to tick here
+                _modeHint.Show("Im Finder entscheidest du selbst, was auf diesem Mac liegt: Rechtsklick › „Herunterladen“ hält eine Datei oder einen Ordner hier, " +
+                               "„Download entfernen“ gibt den Platz wieder frei. Alle Ordner bleiben im Finder sichtbar, ihre Dateien kommen beim Öffnen.", InfoSeverity.Info);
+                _list = [];
+                _folders.Children.Clear();
+                _boxes.Clear();
+                _card.IsVisible = _applyButton.IsVisible = _allButton.IsVisible = false;
+                return;
+            }
+
+            _card.IsVisible = _applyButton.IsVisible = _allButton.IsVisible = true;
+
             if (SyncService.LocalMode.Mode == LocalMode.OnDemand)
             {
                 _modeHint.Show("Dateien bei Bedarf sind an: ausgewählte Ordner stehen im Explorer, ihre Dateien werden erst beim Öffnen geladen. " +

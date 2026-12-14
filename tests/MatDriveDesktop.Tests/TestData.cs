@@ -30,6 +30,8 @@ internal sealed class TestData : IDisposable
         SyncService.RecycleBinForTests = new FolderRecycleBin(Path.Combine(Folder, "trash-of-the-app"));
         SyncService.SampleForSnapshots = null;
         FilesOnDemand.DisabledForTests = true; // never a cloud sync root (CloudFilesTests registers one in a temp folder on purpose)
+        FileProviderMode.ControlForTests = null; // never a real matdrive-fpctl (FileProviderTests use a fake)
+        SyncService.FileProviderOptionsForTests = null;
         Ui.OpenExternalForTests = _ => { }; // never a real browser or folder
         FileSystemActions.ForTests = (_, _) => { };
         ProcessRunner.ForTests = (_, _) => new ProcessResult(0, "", "");
@@ -41,6 +43,8 @@ internal sealed class TestData : IDisposable
     public void Dispose()
     {
         SyncService.StopAsync().GetAwaiter().GetResult();
+        FileProviderMode.ControlForTests = null;
+        SyncService.FileProviderOptionsForTests = null;
         SyncService.RecycleBinForTests = null;
         SyncService.SampleForSnapshots = null;
         ProcessRunner.ForTests = null;

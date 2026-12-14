@@ -14,8 +14,9 @@ Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop** (the desk
 The app follows MatDesign's rules DESK, TRAY and SETUP. The scaffolding (setup, updates, autostart, tray, self test, snapshots, CI, branding pipeline) comes from
 ThixGlide. Accent **#8e24aa** (MatDrive's violet); the logo is MatDrive's (`branding/` = copies of `../MatDrive/docs/logo`).
 
-The **macOS File Provider** (`macos/`, `scripts/release-macos.sh`, the signed release built on `mac-mini`) is a separate piece of work (branch
-`feature/macos-fileprovider`); the CI's macOS build is the unsigned fallback that syncs the plain folder with this engine.
+The **macOS File Provider** (`macos/`: the Swift extension and the helper `matdrive-fpctl`, `scripts/release-macos.sh`, the signed release built on `mac-mini`)
+is used by the app when the bundle carries a signed helper (**File Provider mode**, below); the CI's macOS build is the unsigned fallback that syncs the
+plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from the Windows side without the Mac to build it.
 
 ## How it works
 
@@ -67,7 +68,13 @@ The **macOS File Provider** (`macos/`, `scripts/release-macos.sh`, the signed re
   folder change, `ReleaseAll` in `InstallService.Uninstall`: files only online deleted, the rest reverted to plain files, the sync root unregistered
   (`AccountSettings.SyncRootPath` remembers it). Tests never register a sync root (`FilesOnDemand.DisabledForTests`) except `CloudFilesTests` behind
   `MATDRIVE_TEST_CFAPI=1` (a temp folder, unregistered in `finally`).
-- **The app's sync** (`Business/SyncService`, static): the engine of the signed-in account, `Status`/`Activity`/`RecentChanges`, Pause (30 min / 2 h / bis morgen
+- **macOS File Provider mode** (`Business/FileProviderMode` + `FileProviderSession`, `Platform/Mac/FileProviderControl` = the helper's CLI, macos/README.md):
+  when `MatDrive.app/Contents/MacOS/matdrive-fpctl` exists and `info` succeeds (signed with the app group), `SyncService.Start` runs no engine: the session
+  writes `account.json` (`set-account` on stdin), `add-domain <account key> <user>`, lists the feed once, keeps `changes/wait` open and calls `signal` on
+  `changed` (activity from the feed, kind `Changed`), asks `list` while `userEnabled` is false (`SyncService.FinderNeedsEnabling`: Übersicht card + tray item
+  opening `FileProviderMode.SettingsUrl`); `SyncService.Folder` = the domain's folder; sign-out → `remove-domain` + `clear-account`. Tests use `FakeFpctl`
+  (`FileProviderMode.ControlForTests`), never the real helper.
+- **The app's sync** (`Business/SyncService`, static): the engine of the signed-in account (or the File Provider session), `Status`/`Activity`/`RecentChanges`, Pause (30 min / 2 h / bis morgen
   06:00 / until Fortsetzen: `AppSettings.PausedUntil`, a timer resumes), the limits, the answer of the guard, `RemoteFolders` for Auswahl. `SampleForSnapshots`
   shows `SampleData` instead of an engine (snapshots, UI tests, self test).
 - **Tray-first** (`App.Start`): `--autostart` (sign-in, `AutostartService`) and `--tray` (after the setup and an update) start hidden – except the very first start
@@ -91,7 +98,7 @@ The **macOS File Provider** (`macos/`, `scripts/release-macos.sh`, the signed re
   feed reset, no feed, selective sync, restart on the state database, the loop picking up changes on its own, pause. `AccountTests` (detection, browser
   sign-in of a MatDrive, app password, SyncService start/pause/sign-out, folder rules, policy), `UiTests` (headless pages light/dark, keys, the guard, sign-in,
   Auswahl, Aktivität, snapshot, word mark, version, tray menu and pictures, no own colours, the copies unchanged), `PlatformTests` (setup, autostart, updates),
-  `UpdateChannelTests`, `CloudFilesTests` (identity, mode decision, pins, callback paths, 4 KB pieces, settings words; with **`MATDRIVE_TEST_CFAPI=1`** on
+  `UpdateChannelTests`, `FileProviderTests` (the macOS File Provider mode with a fake `matdrive-fpctl` against `FakeDriveServer`), `CloudFilesTests` (identity, mode decision, pins, callback paths, 4 KB pieces, settings words; with **`MATDRIVE_TEST_CFAPI=1`** on
   Windows three tests against the real Cloud Files API in `%TEMP%`: WinRT and Cf registration, hydration/pins/dehydration/uploads/deletes/renames, the app's
   conversion of a full-sync folder, "Alle Dateien herunterladen" and the release at sign-out – run it locally after touching `PlaceholderReplica`).
   `MATDRIVE_SCREENSHOTS=<folder>` keeps screenshots of the UI tests.
@@ -131,11 +138,11 @@ src/MatDriveDesktop.Core       (no UI) models, business layer (static classes), 
   Sync/                        SyncEngine (+ SyncOptions, PassResult, the loop, the waiter, status, activity), SyncPass (one pass), RemoteTree, StateDb,
                                ILocalReplica (+ IRecycleBin), FullSyncReplica, PlaceholderReplica (Windows files on demand), CloudFilesRules (+ PlaceholderIdentity,
                                LocalMode, the pure rules), SyncRules (IgnoreRules, NameRules, SyncPath), SyncModels (+ RemoteContent)
-  Business/                    AccountService, SyncService, FilesOnDemand (+ LocalModeText), SettingsService, SecretService, SampleData, AccessPolicy (LockConfiguration,
+  Business/                    AccountService, SyncService, FilesOnDemand (+ LocalModeText), FileProviderMode + FileProviderSession (macOS), SettingsService, SecretService, SampleData, AccessPolicy (LockConfiguration,
                                DisableCloud, DisableUpdates), AutostartService, InstallService, InstallerOptions, UpdateService, MacAppBundle
   Infrastructure/              CloudClient (MatCloud sign-in), SettingsStore, TokenStore (DPAPI / Keychain), AppPaths, AppInfo, AppClock, Log, ProblemReports, ProcessRunner
   Platform/                    SystemRecycleBin, FileSystemActions (+ Reveal), WindowActivation, Windows/ShellLink, Windows/CloudFiles (CldApi interop,
-                               CloudSyncRoot registration), Mac/ObjC, Mac/MacTrash
+                               CloudSyncRoot registration), Mac/ObjC, Mac/MacTrash, Mac/FileProviderControl (matdrive-fpctl)
 src/MatDriveDesktop            (Avalonia app, MatDrive.exe)
   App / Program                start-up, setup mode, single instance, tray-first, notifications, the sync started
   MainWindow                   MatTitleBar (the state in the middle: pause / resume / sign in), MatNav: Übersicht, Aktivität, Auswahl; Einstellungen; foot: the account,
@@ -146,8 +153,8 @@ src/MatDriveDesktop            (Avalonia app, MatDrive.exe)
   Controls/ Dialogs/ Setup/    from ThixGlide: PageLayout, DataTable, ListToolbar, InfoBar, StatTile, TilePanel, ActionBar, IconLabel, FormErrors; ConfirmDialog,
                                ProblemReportDialog; MatDriveSetup
   TrayBehavior, UpdateCoordinator, UiWatchdog, Ui, Texts, Snapshot, SelfTest
-tests/MatDriveDesktop.Tests    EngineTests, AccountTests, UiTests, PlatformTests, UpdateChannelTests, CloudFilesTests, LiveServerTests; FakeDriveServer, TestData
-                               (+ TestComputer, FolderRecycleBin)
+tests/MatDriveDesktop.Tests    EngineTests, AccountTests, UiTests, PlatformTests, UpdateChannelTests, CloudFilesTests, FileProviderTests (+ FakeFpctl),
+                               LiveServerTests; FakeDriveServer, TestData (+ TestComputer, FolderRecycleBin)
 ```
 
 ## Conventions

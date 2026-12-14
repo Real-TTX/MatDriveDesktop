@@ -18,8 +18,13 @@ public static class LocalModeText
 
     public const string FullSyncDescription = "Jede Datei liegt im MatDrive-Ordner auf diesem Computer.";
 
-    public static LocalModeView For(AppSettings settings, LocalModeDecision current, bool isWindows)
+    public static LocalModeView For(AppSettings settings, LocalModeDecision current, bool isWindows, bool fileProvider = false)
     {
+        if (fileProvider)
+        {
+            return new LocalModeView(false, FileProviderMode.FinderDescription, null);
+        }
+
         if (!isWindows)
         {
             return new LocalModeView(false, FullSyncDescription, null);
@@ -28,10 +33,13 @@ public static class LocalModeText
         return new LocalModeView(true, settings.FilesOnDemand ? OnDemandDescription : AllLocalDescription, current.Note);
     }
 
-    public static LocalModeView For(AppSettings settings, LocalModeDecision current) => For(settings, current, OperatingSystem.IsWindows());
+    public static LocalModeView For(AppSettings settings, LocalModeDecision current) =>
+        For(settings, current, OperatingSystem.IsWindows(), SyncService.IsFileProvider);
 
     /// <summary>The question before signing out: what happens to the folder.</summary>
-    public static string SignOutQuestion(LocalModeDecision current) => current.IsCloudSyncRoot
-        ? "MatDrive gleicht nicht mehr ab. Der Ordner bleibt mit allen heruntergeladenen Dateien auf diesem Computer – Dateien, die nur online waren, verschwinden aus ihm (sie bleiben auf dem Server)."
-        : "MatDrive gleicht nicht mehr ab. Der Ordner bleibt mit allen Dateien auf diesem Computer – nur nicht mehr verbunden. Auf dem Server ändert sich nichts.";
+    public static string SignOutQuestion(LocalModeDecision current, bool fileProvider = false) => fileProvider
+        ? "MatDrive gleicht nicht mehr ab und verschwindet aus dem Finder. Änderungen, die noch nicht hochgeladen waren, legt macOS in einem eigenen Ordner ab; auf dem Server ändert sich nichts."
+        : current.IsCloudSyncRoot
+            ? "MatDrive gleicht nicht mehr ab. Der Ordner bleibt mit allen heruntergeladenen Dateien auf diesem Computer – Dateien, die nur online waren, verschwinden aus ihm (sie bleiben auf dem Server)."
+            : "MatDrive gleicht nicht mehr ab. Der Ordner bleibt mit allen Dateien auf diesem Computer – nur nicht mehr verbunden. Auf dem Server ändert sich nichts.";
 }

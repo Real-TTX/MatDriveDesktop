@@ -140,6 +140,9 @@ public enum ActivityKind
     Conflict,
     Error,
     Info,
+
+    /// <summary>macOS File Provider: changed or new on the server (the Finder brings it when it is opened).</summary>
+    Changed,
 }
 
 /// <summary>A line of "Aktivität".</summary>

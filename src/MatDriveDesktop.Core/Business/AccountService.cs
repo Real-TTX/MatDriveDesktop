@@ -268,6 +268,7 @@ public static class AccountService
         var account = Current;
         await SyncService.StopAsync();
         FilesOnDemand.Release(account); // Windows: the cloud folder becomes a plain folder (what was only online goes, the rest stays)
+        FileProviderMode.SignOut(account); // macOS with the File Provider: the domain and account.json go
         if (account.Kind == ServerKind.MatCloud && account.IsSignedIn && ReadSecret(account) is { } token)
         {
             try
@@ -328,6 +329,9 @@ public static class AccountService
     internal static void MarkExpired() => SettingsService.UpdateAccount(account => account with { IsExpired = true });
 
     private static string? ReadSecret(AccountSettings account) => SecretService.Read(SecretPrefix + account.Key);
+
+    /// <summary>The secret of the account for the macOS File Provider's account.json (never logged).</summary>
+    internal static string? SecretOf(AccountSettings account) => ReadSecret(account);
 
     private static void Complete(ServerKind kind, string url, string userName, string displayName, string deviceName, long deviceId, string secret)
     {

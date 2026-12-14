@@ -14,3 +14,16 @@ macOS cannot be run on the development PC; CI builds and tests it (macos-15-inte
 6. **Autostart:** Einstellungen › Allgemein › "Beim Anmelden starten" writes `~/Library/LaunchAgents/info.schmoldt.matdrive.desktop.plist` with `--autostart`;
    after a new sign-in MatDrive is in the menu bar only.
 7. **Update:** Einstellungen › Updates finds a newer nightly, installs it and MatDrive comes back in the menu bar.
+
+## The signed build with the File Provider (`scripts/release-macos.sh` on mac-mini)
+
+1. **Mode:** the log (`~/Library/Application Support/MatDrive/logs`) says `File Provider mode (…/matdrive-fpctl)`; no `~/MatDrive` is filled.
+2. **Sign-in:** after the browser sign-in `matdrive-fpctl info` says `signedIn: true` (account.json in the app group container, mode 0600) and
+   `matdrive-fpctl list` shows the domain `<account key>` with the display name = the account (e-mail).
+3. **Switched off (macOS 15+):** Übersicht shows the card "MatDrive im Finder einschalten" with "Systemeinstellungen öffnen" (opens Login Items &
+   Extensions); the menu bar has "MatDrive im Finder einschalten …" and the error sign. After switching it on the card goes within ~15 s, the state is
+   "Aktuell", Einstellungen › Ordner shows `~/Library/CloudStorage/MatDrive-<account>`, "Öffnen" opens it in Finder.
+4. **Push:** a file changed in the browser shows in Finder within seconds (MatDrive calls `signal` after the wait says `changed`); Aktivität lists it with
+   its path ("Geändert …"); a file saved in Finder shows as "Aus dem Finder hochgeladen".
+5. **Auswahl** explains Finder's "Herunterladen" / "Download entfernen"; there are no ticks.
+6. **Sign-out** removes the domain (Finder's "Orte" entry goes) and account.json; changes not uploaded yet are kept by macOS in the folder it names (log).

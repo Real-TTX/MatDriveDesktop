@@ -198,6 +198,26 @@ As built (14.12.2026, `Sync/PlaceholderReplica`, `Platform/Windows/CloudFiles`, 
   uploaded to the same GitHub release as the CI's Windows setup. An ad-hoc signed build (CI artefact, local tests) falls back to the plain synced folder
   `~/MatDrive` with the engine of Windows' full-sync mode.
 
+As built in the .NET app (14.12.2026, `Business/FileProviderMode`, `Business/FileProviderSession`, `Platform/Mac/FileProviderControl`):
+
+- **Decision** (`FileProviderMode.Decide`): macOS + `MatDrive.app/Contents/MacOS/matdrive-fpctl` exists + `matdrive-fpctl info` succeeds (it fails for an
+  ad-hoc signature without the app group). Asked once per process. Otherwise the engine syncs `~/MatDrive` as before.
+- **Start** (`SyncService.Start`): no engine. A `FileProviderSession` writes the account through `set-account` (stdin JSON: `server`, `kind`
+  matcloud/matdrive, `token` or `email` + `appPassword`, `deviceName` – the secret never on a command line or in the log), `add-domain <account key>
+  <user name>`, takes the domain's `url` as the folder (until then the predicted `~/Library/CloudStorage/MatDrive-<user without spaces>`), lists the feed from
+  `0` once (the cursor and the item paths), then keeps `changes/wait` open; `changed` → the feed pages up to the end (the activity: "Geändert …" for changes
+  elsewhere, "Aus dem Finder hochgeladen" when `modifiedBy` is this device, moves, removals) → `signal <id>`. "Jetzt abgleichen" wakes it (pull + signal);
+  pausing stops the signals (the extension itself keeps working). The space of the account every 10 minutes. 401 confirmed → signed out, as the engine.
+- **`userEnabled: false`** → status Error with `FileProviderMode.EnableHint`, Übersicht's card "MatDrive im Finder einschalten" + "Systemeinstellungen öffnen"
+  (`x-apple.systempreferences:com.apple.LoginItems-Settings.extension`), the tray item "MatDrive im Finder einschalten …"; `list` is asked every 15 s until it is
+  on. A domain that vanished (exit code 3) is added again; a failing helper shows its error and is retried with back-off.
+- **Pages:** Einstellungen › Ordner shows the Finder folder (no "Ändern …", the text explains Finder's "Herunterladen" / "Download entfernen"); Auswahl has no
+  ticks, only that explanation; Aktivität lists the feed's changes.
+- **Sign-out:** `remove-domain <id>` (default: macOS keeps changes not uploaded yet in a folder it names – logged) and `clear-account`.
+- Tests: `FileProviderTests` (decision, every helper command and answer with a fake runner, account JSON on stdin, the app against `FakeDriveServer` with a fake
+  helper: switched off → on, push → signal + activity, kick, pause, domain re-added, sign-out) and a headless UI test of the card, the tray item and Auswahl.
+  Not run on a real Mac yet (docs/MACOS-CHECKS.md).
+
 ## Releases and the launcher
 
 - CI (`.github/workflows/desktop.yml`, from ThixGlide): Windows setup + tests on every push to dev/main, releases `release-channel` (main) / `nightly-channel`

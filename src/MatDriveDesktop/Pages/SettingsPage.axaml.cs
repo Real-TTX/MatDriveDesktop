@@ -100,9 +100,10 @@ public partial class SettingsPage : UserControl, IDrivePage
                 control.IsEnabled = !locked;
             }
 
-            var folder = AccountService.FolderOf(settings.Account);
+            var folder = SyncService.Folder;
             FolderRow.Description = folder;
             OpenFolderButton.IsEnabled = Directory.Exists(folder);
+            ChangeFolderButton.IsEnabled = !locked && !SyncService.IsFileProvider; // the File Provider's folder belongs to macOS
             OnDemandChoice.IsChecked = settings.FilesOnDemand;
             AllLocalChoice.IsChecked = !settings.FilesOnDemand;
             OnDemandChoice.IsEnabled = AllLocalChoice.IsEnabled = !locked;
@@ -174,6 +175,7 @@ public partial class SettingsPage : UserControl, IDrivePage
     private void LoadLocalMode()
     {
         var view = LocalModeText.For(SettingsService.Get(), SyncService.LocalMode);
+        FolderRow.Description = SyncService.Folder;
         OnDemandChoices.IsVisible = view.ShowChoices;
         OnDemandRow.Description = view.Description;
         if (view.Note is { } note)
@@ -361,7 +363,7 @@ public partial class SettingsPage : UserControl, IDrivePage
 
     private async void OnSignOutClick(object? sender, RoutedEventArgs e)
     {
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Abmelden?", LocalModeText.SignOutQuestion(SyncService.LocalMode), "Abmelden", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Abmelden?", LocalModeText.SignOutQuestion(SyncService.LocalMode, SyncService.IsFileProvider), "Abmelden", isDestructive: true))
         {
             return;
         }

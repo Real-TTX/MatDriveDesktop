@@ -28,6 +28,7 @@ public sealed class OverviewPage : UserControl, IDrivePage
     private readonly Border _massDelete = new Border { IsVisible = false, Margin = new Thickness(0, 0, 0, 14) }.Themed("MatCard");
     private readonly TextBlock _massDeleteText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Border _signIn = new Border { IsVisible = false, Margin = new Thickness(0, 0, 0, 14) }.Themed("MatCard");
+    private readonly Border _finder = new Border { IsVisible = false, Margin = new Thickness(0, 0, 0, 14) }.Themed("MatCard");
     private readonly StackPanel _transfers = new() { Spacing = 8 };
     private readonly StackPanel _recent = new() { Spacing = 6 };
     private readonly TextBlock _transfersTitle = new TextBlock { Text = "Gerade unterwegs", Margin = new Thickness(0, 18, 0, 8) }.Themed("MatText.SectionTitle");
@@ -44,6 +45,7 @@ public sealed class OverviewPage : UserControl, IDrivePage
         _spaceTile.Extra = _spaceBar;
         BuildMassDelete();
         BuildSignIn();
+        BuildFinder();
         _openFolderButton.Click += (_, _) => OpenFolder();
         _browserButton.Click += (_, _) => Ui.OpenExternal(AccountService.WebAddress(AccountService.Current));
         _syncButton.Click += (_, _) => SyncService.Kick();
@@ -65,7 +67,7 @@ public sealed class OverviewPage : UserControl, IDrivePage
             Margin = new Thickness(0, 16, 0, 0),
             Children =
             {
-                _message, _signIn, _massDelete, tiles, _transfersTitle, _transfers, _recentTitle, _recent,
+                _message, _signIn, _finder, _massDelete, tiles, _transfersTitle, _transfers, _recentTitle, _recent,
                 new ActionBar { Margin = new Thickness(0, 22, 0, 0), Children = { _openFolderButton, _browserButton, _syncButton, _pauseButton } },
             },
         };
@@ -104,6 +106,9 @@ public sealed class OverviewPage : UserControl, IDrivePage
 
     public Border SignInCard => _signIn;
 
+    /// <summary>macOS: the File Provider is switched off – how to turn it on.</summary>
+    public Border FinderCard => _finder;
+
     public Button PauseButton => _pauseButton;
 
     public void Refresh() => Load();
@@ -123,6 +128,7 @@ public sealed class OverviewPage : UserControl, IDrivePage
         var paused = SyncService.IsPaused && account.IsSignedIn;
         var state = paused ? SyncState.Paused : status.State;
         _signIn.IsVisible = !account.IsSignedIn || account.IsExpired;
+        _finder.IsVisible = account.IsSignedIn && SyncService.FinderNeedsEnabling;
 
         _stateTile.Value = Texts.StateWord(state);
         _stateTile.SetDetail(paused ? SyncService.PausedMessage() : StateDetail(status), Texts.StateIcon(state), Texts.StateToken(state));
@@ -143,8 +149,8 @@ public sealed class OverviewPage : UserControl, IDrivePage
 
         _accountTile.Value = account.IsSignedIn ? (account.DisplayName.Length > 0 ? account.DisplayName : account.UserName) : "Nicht angemeldet";
         _accountTile.Detail = account.IsSignedIn ? $"{Texts.ServerKindName(account.Kind)} · {Host(account.ServerUrl)}" : "MatCloud oder MatDrive";
-        var folder = AccountService.FolderOf(account);
-        _folderTile.Value = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar));
+        var folder = SyncService.Folder;
+        _folderTile.Value = SyncService.IsFileProvider ? "Im Finder" : Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar));
         _folderTile.Detail = folder;
 
         if (status.MassDelete is { } prompt)
@@ -256,6 +262,27 @@ public sealed class OverviewPage : UserControl, IDrivePage
                            "Drive als Ordner auf diesem Computer und bleibt auf allen Geräten gleich.",
                 },
                 new ActionBar { Children = { signIn } },
+            },
+        };
+    }
+
+    private void BuildFinder()
+    {
+        var open = PageLayout.Primary("settings", "Systemeinstellungen öffnen");
+        open.Click += (_, _) => Ui.OpenExternal(FileProviderMode.SettingsUrl);
+        _finder.Child = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                Heading("alert", "MatDrive im Finder einschalten"),
+                new TextBlock
+                {
+                    TextWrapping = TextWrapping.Wrap,
+                    Text = "macOS hat MatDrive als Datei-Anbieter hinzugefügt, aber noch ausgeschaltet. Schalte MatDrive ein unter Systemeinstellungen › Allgemein › " +
+                           "Anmeldeobjekte & Erweiterungen › Datei-Anbieter – danach erscheint dein Drive im Finder unter „Orte“.",
+                },
+                new ActionBar { Children = { open } },
             },
         };
     }

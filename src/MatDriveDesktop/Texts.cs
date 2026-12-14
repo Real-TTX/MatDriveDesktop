@@ -52,6 +52,7 @@ internal static class Texts
         ActivityKind.DeletedThere => "Dort gelöscht",
         ActivityKind.Conflict => "Konflikt",
         ActivityKind.Error => "Fehler",
+        ActivityKind.Changed => "Geändert",
         _ => "Hinweis",
     };
 
@@ -63,6 +64,7 @@ internal static class Texts
         ActivityKind.DeletedHere or ActivityKind.DeletedThere => "trash",
         ActivityKind.Conflict => "copy",
         ActivityKind.Error => "alert",
+        ActivityKind.Changed => "edit",
         _ => "info",
     };
 

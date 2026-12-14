@@ -159,9 +159,18 @@ internal sealed class TrayIcon : IDisposable
         _menu.ClearOwn();
         _menu.AddOwn("MatDrive-Ordner öffnen", () =>
         {
-            Directory.CreateDirectory(SyncService.Folder);
+            if (!SyncService.IsFileProvider)
+            {
+                Directory.CreateDirectory(SyncService.Folder); // never the File Provider's folder: macOS makes that one
+            }
+
             Ui.OpenExternal(SyncService.Folder);
         }, enabled: account.IsSignedIn || Directory.Exists(SyncService.Folder));
+        if (SyncService.FinderNeedsEnabling)
+        {
+            _menu.AddOwn("MatDrive im Finder einschalten …", () => Ui.OpenExternal(FileProviderMode.SettingsUrl));
+        }
+
         _menu.AddOwn("Im Browser öffnen", () => Ui.OpenExternal(AccountService.WebAddress(AccountService.Current)), enabled: account.IsSignedIn);
         if (!account.IsSignedIn || account.IsExpired)
         {

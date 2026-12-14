@@ -178,7 +178,8 @@ public sealed partial class SyncEngine : IAsyncDisposable
             return;
         }
 
-        await stop.CancelAsync();
+        // without the caller's thread: the app's exit blocks the UI thread waiting for this
+        await stop.CancelAsync().ConfigureAwait(false);
         _passCancel?.Cancel();
         foreach (var task in new[] { _loop, _waiter })
         {
@@ -189,7 +190,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
 
             try
             {
-                await task.WaitAsync(TimeSpan.FromSeconds(10));
+                await task.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is OperationCanceledException or TimeoutException)
             {
@@ -269,8 +270,8 @@ public sealed partial class SyncEngine : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await StopAsync();
-        await _debounce.DisposeAsync();
+        await StopAsync().ConfigureAwait(false);
+        await _debounce.DisposeAsync().ConfigureAwait(false);
         _db.Dispose();
         _replica.Dispose();
     }

@@ -22,6 +22,10 @@ Menüleiste und gleicht im Hintergrund ab, wie Dropbox oder OneDrive.
   Datei oder einen Ordner herunter, **„Speicherplatz freigeben“** entfernt die Kopie hier wieder. Wer lieber alles hier hat, wählt in
   Einstellungen › Ordner **„Alle Dateien herunterladen“**. Kann das Laufwerk keine Platzhalter (FAT/exFAT, Netzlaufwerk, Windows vor 1809),
   liegt jede Datei im Ordner – die Einstellungen sagen warum.
+- **Im Finder (Mac):** die signierte Mac-App überlässt die Dateien dem File Provider von macOS – MatDrive steht im Finder unter „Orte“
+  (`~/Library/CloudStorage/MatDrive-<Konto>`), Dateien kommen beim Öffnen, Rechtsklick › „Herunterladen“ / „Download entfernen“. MatDrive sagt
+  dem Finder sofort Bescheid, wenn sich auf dem Server etwas ändert. Ist MatDrive in den Systemeinstellungen noch ausgeschaltet (macOS 15),
+  zeigen Übersicht und Menüleiste den Weg dorthin (Allgemein › Anmeldeobjekte & Erweiterungen › Datei-Anbieter).
 - **Auswahl:** Ordner, die nur auf dem Server bleiben sollen, einfach abhaken – Platz gespart, im Browser weiter da.
 - **Pausieren** für 30 Minuten, 2 Stunden oder bis morgen – im Infobereich, in der Titelleiste oder in der Übersicht.
 - **Ehrlich bei Problemen:** Namen, die Windows oder der Server nicht erlauben (`< > : " / \ | ? *`, Punkt oder Leerzeichen am Ende), werden
@@ -66,7 +70,7 @@ Beim ersten Start öffnet sich das Fenster zum Anmelden; danach lebt MatDrive im
 
 ## Grenzen (erste Version)
 
-- **Dateien bei Bedarf auf dem Mac** (File Provider im Finder) kommen mit einem der nächsten Updates – bis dahin liegt jede Datei hier.
+- Der Mac-Build aus der CI ist nicht signiert und gleicht `~/MatDrive` mit jeder Datei ab; nur die signierte Fassung nutzt den File Provider.
 - Beim **Abmelden** (und Deinstallieren) unter Windows wird der Cloud-Ordner wieder ein normaler Ordner: heruntergeladene Dateien bleiben,
   Dateien, die nur online waren, verschwinden aus ihm (sie bleiben auf dem Server).
 - Im Explorer gibt es noch keine Einträge „Link kopieren“ / „Im Browser öffnen“.

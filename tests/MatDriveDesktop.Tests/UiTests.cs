@@ -171,6 +171,51 @@ public sealed class UiTests
     }
 
     [AvaloniaFact]
+    public void With_the_File_Provider_switched_off_the_overview_and_the_tray_say_how_to_switch_it_on_and_Auswahl_points_to_Finder()
+    {
+        using var data = new TestData();
+        var server = new FakeDriveServer();
+        server.AddFolder("Projekte");
+        var fake = new FakeFpctl();
+        Task.Run(() => FileProviderTests.SignInAsync(server, fake)).GetAwaiter().GetResult();
+        string? opened = null;
+        Ui.OpenExternalForTests = target => opened = target;
+        SyncService.Start();
+        var until = DateTime.UtcNow.AddSeconds(20);
+        while (!SyncService.FinderNeedsEnabling)
+        {
+            Assert.True(DateTime.UtcNow < until, "the domain is not added");
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(20);
+        }
+
+        var window = Open();
+        Settle(window, waitLonger: true);
+        var overview = window.OverviewPage;
+        Assert.True(overview.FinderCard.IsVisible);
+        Assert.Contains("MatDrive im Finder einschalten", TextsOf(overview.FinderCard));
+        Assert.Equal("Fehler", overview.StateTile.Value);
+        Click(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(overview.FinderCard).OfType<Button>().Single());
+        Assert.Equal(FileProviderMode.SettingsUrl, opened);
+
+        using (var tray = new Tray.TrayIcon(App.Instance))
+        {
+            var entry = Assert.Single(tray.Menu.Build(), e => e.Text == "MatDrive im Finder einschalten …");
+            entry.Run!();
+            Assert.Equal(FileProviderMode.SettingsUrl, opened);
+        }
+
+        window.ShowSelection();
+        Settle(window);
+        Assert.Empty(window.SelectionPage.Boxes);
+        Assert.False(window.SelectionPage.ApplyButton.IsVisible);
+        Assert.Contains(TextsOf(window.SelectionPage), text => text.Contains("Download entfernen", StringComparison.Ordinal));
+        window.IsExiting = true;
+        window.Close();
+        Task.Run(SyncService.StopAsync).GetAwaiter().GetResult(); // not on the UI thread
+    }
+
+    [AvaloniaFact]
     public void Unticking_a_folder_turns_off_what_lies_in_it_and_saves_only_the_folder()
     {
         using var data = new TestData();

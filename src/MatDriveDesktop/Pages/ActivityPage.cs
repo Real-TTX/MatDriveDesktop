@@ -112,7 +112,7 @@ public sealed class ActivityPage : UserControl, IDrivePage
     private void UpdateActions()
     {
         _revealButton.IsEnabled = _table.SelectedItem is ActivityEntry { Path.Length: > 0 };
-        _syncButton.IsEnabled = SyncService.Engine is not null;
+        _syncButton.IsEnabled = SyncService.Engine is not null || SyncService.IsFileProvider;
     }
 
     private static Control Cell(ActivityEntry entry)
