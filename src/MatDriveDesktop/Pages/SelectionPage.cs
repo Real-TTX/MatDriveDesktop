@@ -52,7 +52,7 @@ public sealed class SelectionPage : UserControl, IDrivePage
                             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
                         }.Themed("MatText.Muted")),
                     _message,
-                    new Border { Margin = new Thickness(0, 6, 0, 0), Child = new StackPanel { Children = { _empty, _folders } } }.Themed("MatCard"),
+                    new Border { Margin = new Thickness(0, 16, 0, 0), Child = new StackPanel { Children = { _empty, _folders } } }.Themed("MatCard"),
                     new ActionBar { Margin = new Thickness(0, 16, 0, 0), Children = { _applyButton, _allButton } },
                 },
             },

@@ -62,6 +62,7 @@ public sealed class OverviewPage : UserControl, IDrivePage
         var tiles = new TilePanel { MinTileWidth = 220, Children = { _stateTile, _spaceTile, _accountTile, _folderTile } };
         var body = new StackPanel
         {
+            Margin = new Thickness(0, 16, 0, 0),
             Children =
             {
                 _message, _signIn, _massDelete, tiles, _transfersTitle, _transfers, _recentTitle, _recent,

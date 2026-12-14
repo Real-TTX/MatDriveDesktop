@@ -47,6 +47,9 @@ public sealed record SyncOptions
     /// <summary>The wait for changes (seconds, at most <see cref="DriveRoutes.MaxWaitSeconds"/>).</summary>
     public int WaitSeconds { get; init; } = DriveRoutes.WaitSeconds;
 
+    /// <summary>After a full drive (507): how often the space is asked again.</summary>
+    public TimeSpan QuotaRecheck { get; init; } = TimeSpan.FromMinutes(2);
+
     /// <summary>The page of the feed and of a listing.</summary>
     public int PageSize { get; init; } = 500;
 }

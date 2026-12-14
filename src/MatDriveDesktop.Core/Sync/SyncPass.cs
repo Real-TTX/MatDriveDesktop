@@ -1209,7 +1209,7 @@ public sealed partial class SyncEngine
         private async Task CheckQuotaAsync()
         {
             var now = DateTimeOffset.UtcNow;
-            if (engine._quota is not null && now - engine._quotaCheckedAt < TimeSpan.FromMinutes(engine._quotaFull ? 2 : 10))
+            if (engine._quota is not null && now - engine._quotaCheckedAt < (engine._quotaFull ? _options.QuotaRecheck : TimeSpan.FromMinutes(10)))
             {
                 return;
             }

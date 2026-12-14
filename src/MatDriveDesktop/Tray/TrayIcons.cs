@@ -55,14 +55,14 @@ internal static class TrayIcons
     {
         if (template)
         {
-            return Colors.Black;
+            return MatTheme.ToColor(MatTokens.Light.Text);
         }
 
         var palette = MatPalette.For(MatTheme.Options?.Accent ?? App.Accent, dark: false, MatTheme.Options?.OnAccent);
         var token = state switch
         {
             SyncState.UpToDate => "--mat-success",
-            SyncState.Syncing or SyncState.Starting => "--mat-accent",
+            SyncState.Syncing or SyncState.Starting => "--mat-info",
             SyncState.Paused or SyncState.Offline => "--mat-warning",
             SyncState.Error => "--mat-danger",
             _ => "--mat-text-faint",

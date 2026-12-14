@@ -148,7 +148,7 @@ internal sealed class TrayIcon : IDisposable
         _menu.State = state switch
         {
             SyncState.UpToDate => MatState.Custom("Aktuell", "--mat-success", MatStateMark.None),
-            SyncState.Syncing or SyncState.Starting => MatState.Custom("Synchronisiert …", "--mat-accent", MatStateMark.Ring),
+            SyncState.Syncing or SyncState.Starting => MatState.Custom("Synchronisiert …", "--mat-info", MatStateMark.Ring),
             SyncState.Paused => MatState.Custom("Pausiert", "--mat-warning", MatStateMark.Pause),
             SyncState.Offline => MatState.Custom("Offline", "--mat-warning", MatStateMark.Ring),
             SyncState.Error => MatState.Custom("Fehler", "--mat-danger", MatStateMark.Cross),
