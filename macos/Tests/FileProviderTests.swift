@@ -44,6 +44,7 @@ final class FileProviderTests: XCTestCase {
     private let request = NSFileProviderRequest()
 
     private func live() throws {
+        UserDefaults.standard.removeObject(forKey: "cursor.test")
         let env = ProcessInfo.processInfo.environment
         guard let server = env["MATDRIVE_TEST_SERVER"], let email = env["MATDRIVE_TEST_EMAIL"], let password = env["MATDRIVE_TEST_PASSWORD"] else {
             throw XCTSkip("MATDRIVE_TEST_SERVER/EMAIL/PASSWORD are not set")
@@ -154,15 +155,33 @@ final class FileProviderTests: XCTestCase {
         let left = try await list(sub.itemIdentifier)
         XCTAssertEqual(left.count, 0)
 
-        // the working set: the feed (or nothing on a server without it)
-        let observer = Observer()
+        // the working set = the feed: everything created above is in its listing; changes after an anchor show what came later
+        let hasFeed = (try? await client.changes(cursor: "0", limit: 1)) != nil
         let workingSet = try ext.enumerator(for: .workingSet, request: request)
+        let observer = Observer()
         var page = NSFileProviderPage.initialPageSortedByName as NSFileProviderPage
         while let next = try await observer.page(workingSet, page) { page = next }
-        let anchor = await withCheckedContinuation { done in workingSet.currentSyncAnchor?{ done.resume(returning: $0) } }
+        let anchor = await withCheckedContinuation { done in workingSet.currentSyncAnchor?{ done.resume(returning: $0) } }!
+        let later = try await create("later.txt", in: top.itemIdentifier, contents: try temp("x"), folder: false)
+        try await delete(later.itemIdentifier)
         let changes = ChangeObserver()
-        try await changes.run(workingSet, from: anchor!)
-        print("working set: \(observer.items.count) items, anchor \(String(data: anchor!.rawValue, encoding: .utf8) ?? "?"), changes \(changes.updated.count)/\(changes.deleted.count)")
+        try await changes.run(workingSet, from: anchor)
+        print("working set: feed \(hasFeed), \(observer.items.count) items, anchor \(String(data: anchor.rawValue, encoding: .utf8) ?? "?"), changes \(changes.updated.count) updated / \(changes.deleted.count) removed")
+        if hasFeed {
+            let listed = Set(observer.items.map(\.itemIdentifier))
+            XCTAssertTrue(listed.contains(top.itemIdentifier) && listed.contains(sub.itemIdentifier))
+            XCTAssertFalse(listed.contains(file.itemIdentifier), "a deleted item is not in the listing")
+            XCTAssertTrue(changes.deleted.contains(later.itemIdentifier), "the trashed file comes as removed")
+            // an unknown, too old cursor → the system has to list again
+            let expired = ChangeObserver()
+            do {
+                try await expired.run(workingSet, from: NSFileProviderSyncAnchor(Data("1:1".utf8)))
+            } catch {
+                print("old anchor: \(error)")
+            }
+        } else {
+            XCTAssertTrue(observer.items.isEmpty)
+        }
         try await delete(top.itemIdentifier)
     }
 
