@@ -1,0 +1,134 @@
+# The Xcode project of MatDrive's macOS File Provider part, generated from this file (XcodeGen): `xcodegen generate` on the Mac.
+# The .xcodeproj is not committed. See macos/README.md.
+#
+#   MatDriveFileProvider  the File Provider extension (NSFileProviderReplicatedExtension) that speaks /api/v1/drive itself
+#   matdrive-fpctl        the helper the .NET app calls to add/remove the domain, signal changes and read the folder's URL
+#   MatDriveHost          a tiny host app for tests only; in the release the .NET app's MatDrive.app is the host (scripts/release-macos.sh)
+#
+# The app group is team-prefixed ($(DEVELOPMENT_TEAM).info.schmoldt.matdrive): on macOS such a group needs no provisioning profile.
+name: MatDriveMac
+options:
+  bundleIdPrefix: info.schmoldt.matdrive
+  deploymentTarget:
+    macOS: "13.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: 2U22ALD472
+    MATDRIVE_APP_GROUP: $(DEVELOPMENT_TEAM).info.schmoldt.matdrive
+    # signed ad hoc by Xcode; the release re-signs everything with Developer ID (scripts/release-macos.sh)
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    ENABLE_HARDENED_RUNTIME: YES
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    MACOSX_DEPLOYMENT_TARGET: "13.0"
+targets:
+  MatDriveFileProvider:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: FileProvider
+        excludes: ["Info.plist", "*.entitlements"]
+      - path: Shared
+    info:
+      path: FileProvider/Info.plist
+      properties:
+        CFBundleDisplayName: MatDrive
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSHumanReadableCopyright: © Matthias Schmoldt
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.fileprovider-nonui
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).FileProviderExtension
+          NSExtensionFileProviderSupportsEnumeration: true
+        NSLocalNetworkUsageDescription: MatDrive verbindet sich mit deinem MatDrive- oder MatCloud-Server, auch wenn er in deinem Netzwerk steht.
+    entitlements:
+      path: FileProvider/MatDriveFileProvider.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.application-groups: [$(MATDRIVE_APP_GROUP)]
+    settings:
+      base:
+        PRODUCT_NAME: MatDriveFileProvider
+        PRODUCT_BUNDLE_IDENTIFIER: info.schmoldt.matdrive.desktop.fileprovider
+        SKIP_INSTALL: YES
+  matdrive-fpctl:
+    type: tool
+    platform: macOS
+    sources:
+      - path: fpctl
+        excludes: ["Info.plist", "*.entitlements"]
+      - path: Shared
+    entitlements:
+      path: fpctl/matdrive-fpctl.entitlements
+      properties:
+        com.apple.security.application-groups: [$(MATDRIVE_APP_GROUP)]
+    settings:
+      base:
+        PRODUCT_NAME: matdrive-fpctl
+        PRODUCT_BUNDLE_IDENTIFIER: info.schmoldt.matdrive.desktop.fpctl
+        INFOPLIST_FILE: fpctl/Info.plist
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        SKIP_INSTALL: YES
+  MatDriveHost:
+    type: application
+    platform: macOS
+    sources:
+      - path: HostApp
+        excludes: ["Info.plist", "*.entitlements"]
+    dependencies:
+      - target: MatDriveFileProvider
+      - target: matdrive-fpctl
+        embed: true
+        copy:
+          destination: executables
+    info:
+      path: HostApp/Info.plist
+      properties:
+        CFBundleDisplayName: MatDrive
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSUIElement: true
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSHumanReadableCopyright: © Matthias Schmoldt
+    entitlements:
+      path: HostApp/MatDriveHost.entitlements
+      properties:
+        com.apple.security.application-groups: [$(MATDRIVE_APP_GROUP)]
+    settings:
+      base:
+        PRODUCT_NAME: MatDrive
+        PRODUCT_BUNDLE_IDENTIFIER: info.schmoldt.matdrive.desktop
+  # the extension's code without fileproviderd (xcodebuild test -scheme MatDriveFileProviderTests; live tests need TEST_RUNNER_MATDRIVE_TEST_*)
+  MatDriveFileProviderTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+      - path: FileProvider
+        excludes: ["Info.plist", "*.entitlements"]
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: info.schmoldt.matdrive.desktop.tests
+        GENERATE_INFOPLIST_FILE: YES
+        ENABLE_HARDENED_RUNTIME: NO
+schemes:
+  MatDriveHost:
+    build:
+      targets:
+        MatDriveHost: all
+        MatDriveFileProvider: all
+        matdrive-fpctl: all
+  MatDriveFileProviderTests:
+    build:
+      targets:
+        MatDriveFileProviderTests: [test]
+    test:
+      targets: [MatDriveFileProviderTests]
