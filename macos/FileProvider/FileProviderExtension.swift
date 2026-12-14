@@ -126,9 +126,14 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
                 current = try await client.rename(id, to: item.filename)
             }
             if changedFields.contains(.contents), let newContents, !current.isFolder {
-                let base = String(data: version.contentVersion, encoding: .utf8) ?? "*"
+                let base = (String(data: version.contentVersion, encoding: .utf8) ?? "").split(separator: "|", omittingEmptySubsequences: false)
+                let baseSha = base.count > 1 ? String(base[1]) : ""
                 do {
-                    current = try await client.saveVersion(id, ifMatch: base.hasPrefix("\"") ? base : "*", contents: newContents, progress: progress)
+                    // the same ETag with other bytes: the server merged a save into the version this edit was based on – a conflict as well
+                    if !baseSha.isEmpty, let sha = current.sha256, sha != baseSha, current.etag == base.first.map(String.init) {
+                        throw DriveError.http(status: 412, body: DriveErrorBody(message: nil, field: nil, current: current))
+                    }
+                    current = try await client.saveVersion(id, ifMatch: FileProviderItem.etag(of: version), contents: newContents, progress: progress)
                 } catch let error as DriveError where error.status == 412 {
                     // somebody saved in between: keep both – this Mac's version as a conflict copy next to it, the server's keeps the name
                     let copy = Self.conflictName(current.name, device: client.deviceName)

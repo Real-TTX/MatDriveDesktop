@@ -24,12 +24,14 @@ final class FileProviderTests: XCTestCase {
     }
 
     func testItemDecodingAndVersion() throws {
-        let json = #"{"id":12,"parentId":null,"kind":"File","name":"a.txt","size":3,"eTag":"\"77\"","createdAt":"2026-12-14T19:29:00.1+00:00","modifiedAt":"2026-12-14T19:29:00+00:00"}"#
+        let json = #"{"id":12,"parentId":null,"kind":"File","name":"a.txt","size":3,"eTag":"\"77\"","sha256":"abc","createdAt":"2026-12-14T19:29:00.1+00:00","modifiedAt":"2026-12-14T19:29:00+00:00"}"#
         let item = FileProviderItem(try JSONDecoder().decode(DriveItem.self, from: Data(json.utf8)))
         XCTAssertEqual(item.itemIdentifier.rawValue, "12")
         XCTAssertEqual(item.parentItemIdentifier, .rootContainer)
         XCTAssertEqual(item.contentType, .plainText)
-        XCTAssertEqual(String(data: item.itemVersion.contentVersion, encoding: .utf8), "\"77\"")
+        XCTAssertEqual(String(data: item.itemVersion.contentVersion, encoding: .utf8), "\"77\"|abc|3")
+        XCTAssertEqual(FileProviderItem.etag(of: item.itemVersion), "\"77\"")
+        XCTAssertEqual(FileProviderItem.etag(of: NSFileProviderItemVersion()), "*")
         XCTAssertTrue(item.capabilities.contains(.allowsWriting))
         let folder = try JSONDecoder().decode(DriveItem.self, from: Data(#"{"id":13,"parentId":12,"kind":1,"name":"Report.pages","isTrashed":true}"#.utf8))
         XCTAssertTrue(folder.isFolder)

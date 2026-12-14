@@ -16,7 +16,8 @@ Built with Xcode on the Mac (`mac-mini`); the project is generated from `project
 ## How it works
 
 - **Items** are the drive's items; the identifier is the drive id as a string, the top of My Drive (`parentId: null`) is `.rootContainer`.
-  `itemVersion`: content = the ETag of the current version, metadata = ETag + name + parent + trash state.
+  `itemVersion`: content = `<ETag>|<sha256>|<size>` (merged saves keep the ETag but change the bytes; the ETag part is `If-Match`, and the same ETag with
+  another sha256 than the edit was based on counts as a conflict too), metadata = content + name + parent + trash state.
 - **Folders** are listed with `GET /items?parentId=&offset=&limit=500`, page by page.
 - **Working set** = the change feed (`GET /changes?cursor=`): listing walks the feed from `0`, changes walk it from the sync anchor, which is the feed's
   cursor. `reset: true` → `NSFileProviderError(.syncAnchorExpired)` (the system lists again). A server without the feed (an older MatDrive answers 404, or

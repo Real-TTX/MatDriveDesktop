@@ -47,11 +47,20 @@ final class FileProviderItem: NSObject, NSFileProviderItem {
 
     var contentModificationDate: Date? { drive.modifiedAt }
 
-    /// Content = the ETag of the current version; metadata = ETag + name + parent + trash state, so a rename or move is a new metadata version.
+    /// Content = `<ETag>|<sha256>`: saves the server merges into one version (WebDAV, editors within minutes) keep the ETag but change the bytes, so the
+    /// checksum is part of it; the part before "|" is the ETag for `If-Match` (`FileProviderItem.etag(of:)`).
+    /// Metadata = content + name + parent + trash state, so a rename or move is a new metadata version.
     var itemVersion: NSFileProviderItemVersion {
-        let content = drive.etag ?? (drive.isFolder ? "folder" : "none")
+        let content = drive.isFolder ? "folder" : "\(drive.etag ?? "")|\(drive.sha256 ?? "")|\(drive.size)"
         let metadata = "\(content)|\(drive.name)|\(drive.parentId.map(String.init) ?? "root")|\(drive.isTrashed)"
         return NSFileProviderItemVersion(contentVersion: Data(content.utf8), metadataVersion: Data(metadata.utf8))
+    }
+
+    /// The ETag inside a content version, for `If-Match`; `*` when there is none (overwrites – only for versions this extension did not make).
+    static func etag(of version: NSFileProviderItemVersion) -> String {
+        let text = String(data: version.contentVersion, encoding: .utf8) ?? ""
+        let etag = String(text.prefix { $0 != "|" })
+        return etag.hasPrefix("\"") ? etag : "*"
     }
 
     var capabilities: NSFileProviderItemCapabilities {
