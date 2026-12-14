@@ -36,7 +36,11 @@ internal static class Snapshot
     private const string DataFolder = @"C:\Users\Anna\AppData\Local\MatDrive";
     private const string SyncFolder = @"C:\Users\Anna\MatDrive";
 
-    private static readonly SyncState[] TrayStates = [SyncState.UpToDate, SyncState.Syncing, SyncState.Paused, SyncState.Offline, SyncState.Error, SyncState.SignedOut];
+    /// <summary>The folder the setup shows (a full path on this system).</summary>
+    private static string WizardFolder => OperatingSystem.IsWindows() ? SyncFolder : "/Users/anna/MatDrive";
+
+    private static readonly SyncState[] TrayStates =
+        [SyncState.UpToDate, SyncState.Syncing, SyncState.Paused, SyncState.Offline, SyncState.Error, SyncState.SignedOut, SyncState.SetupRequired];
 
     private static readonly string[] Themes = ["light", "dark"];
 
@@ -44,7 +48,8 @@ internal static class Snapshot
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
         "main-overview", "main-activity", "main-selection", "main-account", "main-folder", "main-settings", "main-about", "main-folded",
-        "main-massdelete", "main-signin", "main-signin-code", "toast",
+        "main-massdelete", "main-signin", "main-signin-code", "main-setuprequired", "toast",
+        "wizard-folder", "wizard-selection", "wizard-files", "wizard-summary",
     ];
 
     /// <summary>Every file a snapshot writes (the tray icons are the same in both themes).</summary>
@@ -121,6 +126,7 @@ internal static class Snapshot
                 Application.Current.RequestedThemeVariant = theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
                 RenderSetup(folder, theme, report);
                 RenderMainWindow(folder, theme, report);
+                RenderSyncSetup(folder, theme, report);
                 RenderToast(folder, theme, report);
             }
 
@@ -205,6 +211,13 @@ internal static class Snapshot
                  })
         {
             show();
+            if (name == "selection")
+            {
+                // the tree with Fotos open: its archive is not on this computer, so Fotos is ticked partly
+                Wait(window.SelectionPage.Tree.Loading);
+                Wait(window.SelectionPage.Tree.ExpandAsync(3));
+            }
+
             Settle(window, waitLonger: true);
             Save(window, folder, $"main-{name}-{theme}.png", report);
         }
@@ -268,6 +281,64 @@ internal static class Snapshot
         signIn.Close();
         SampleData.SignIn(SyncFolder);
         SyncService.SampleForSnapshots = SampleData.View();
+    }
+
+    /// <summary>
+    /// The setup after the sign-in (SyncSetupWindow) with Anna's drive: the folder, the selection (Fotos partly – without the archive –, Projekte, not Rechnungen),
+    /// Windows' files on demand and the summary; and the overview while the setup is not done. The free space of the drive is a fixed one.
+    /// </summary>
+    private static void RenderSyncSetup(string folder, string theme, SnapshotReport report)
+    {
+        var settings = SettingsService.Get();
+        SampleData.SignIn(WizardFolder, setupCompleted: false);
+        SyncService.SampleForSnapshots = SampleData.View(setupRequired: true);
+        try
+        {
+            var window = new MainWindow();
+            window.ShowFromTray();
+            window.Width = settings.WindowWidth;
+            window.Height = settings.WindowHeight;
+            window.ShowOverview();
+            Settle(window, waitLonger: true);
+            Save(window, folder, $"main-setuprequired-{theme}.png", report);
+            window.IsExiting = true;
+            window.Close();
+
+            foreach (var step in new[] { Setup.SyncSetupStep.Folder, Setup.SyncSetupStep.Selection, Setup.SyncSetupStep.Files, Setup.SyncSetupStep.Summary })
+            {
+                var name = $"wizard-{step.ToString().ToLowerInvariant()}-{theme}.png";
+                var wizard = new Setup.SyncSetupWindow();
+                if (!wizard.Steps.Contains(step))
+                {
+                    report.Skipped.Add((name, "files on demand exist on Windows only (macOS: every file, or Finder with the File Provider)"));
+                    wizard.Close();
+                    continue;
+                }
+
+                wizard.Show();
+                Settle(wizard);
+                if (step != Setup.SyncSetupStep.Folder)
+                {
+                    wizard.GoTo(Setup.SyncSetupStep.Selection);
+                    wizard.SomeChoice.IsChecked = true;
+                    Wait(wizard.Tree.Loading);
+                    Wait(wizard.Tree.ExpandAsync(3)); // Fotos
+                    wizard.Tree.Toggle(7); // without "Archiv 2019–2023"
+                    wizard.Tree.Toggle(5); // without Rechnungen
+                    wizard.GoTo(step);
+                }
+
+                Settle(wizard, waitLonger: true);
+                Save(wizard, folder, name, report);
+                wizard.Close();
+                Settle(wizard);
+            }
+        }
+        finally
+        {
+            SampleData.SignIn(SyncFolder);
+            SyncService.SampleForSnapshots = SampleData.View();
+        }
     }
 
     private static void RenderToast(string folder, string theme, SnapshotReport report)
@@ -339,11 +410,17 @@ internal static class Snapshot
         TokenStore.UseMemoryForTests(true);
         AccessPolicy.UsePolicyReaderForTests(_ => false);
         ProcessRunner.ForTests = (_, _) => new ProcessResult(0, "", "");
+        FolderRules.OtherCloudFoldersForTests = () => [];
+        FolderRules.FreeBytesForTests = _ => 214_748_364_800; // 200 GB free
+        FolderRules.PlatformForTests = _ => new OnDemandPlatform(OperatingSystem.IsWindows(), new Version(10, 0, 26100), "NTFS", IsNetworkDrive: false);
         SampleData.SignIn(SyncFolder);
         SyncService.SampleForSnapshots = SampleData.View();
         return new Restore(() =>
         {
             SyncService.SampleForSnapshots = null;
+            FolderRules.OtherCloudFoldersForTests = null;
+            FolderRules.FreeBytesForTests = null;
+            FolderRules.PlatformForTests = null;
             ProcessRunner.ForTests = null;
             AccessPolicy.UsePolicyReaderForTests(null);
             TokenStore.UseMemoryForTests(false);

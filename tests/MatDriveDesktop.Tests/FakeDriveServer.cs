@@ -38,6 +38,12 @@ internal sealed class FakeDriveServer : HttpMessageHandler
     /// <summary>The space of the account (null: no limit): an upload beyond answers 507.</summary>
     public long? QuotaBytes { get; set; }
 
+    /// <summary>GET /items/{id} names the folders above the item (an older server does not).</summary>
+    public bool SendsAncestors { get; set; } = true;
+
+    /// <summary>How many listings of a folder were asked (the tree loads lazily).</summary>
+    public int Listings { get; private set; }
+
     /// <summary>Every request answers 401 (the app password was revoked).</summary>
     public bool Revoked { get; set; }
 
@@ -267,7 +273,7 @@ internal sealed class FakeDriveServer : HttpMessageHandler
             case ("GET", ["items"]):
                 return Listing(Long(query["parentId"]), int.Parse(query["offset"] ?? "0", CultureInfo.InvariantCulture), int.Parse(query["limit"] ?? "200", CultureInfo.InvariantCulture));
             case ("GET", ["items", var id]):
-                return Live(long.Parse(id, CultureInfo.InvariantCulture)) is { } item ? Json(ToItem(item)) : NotFound();
+                return Live(long.Parse(id, CultureInfo.InvariantCulture)) is { } item ? Json(ToItem(item) with { Ancestors = SendsAncestors ? AncestorsOf(item) : null }) : NotFound();
             case ("GET", ["items", var id, "content"]):
                 return Content(long.Parse(id, CultureInfo.InvariantCulture), request);
             case ("PUT", ["items", var id, "content"]):
@@ -340,6 +346,7 @@ internal sealed class FakeDriveServer : HttpMessageHandler
 
     private HttpResponseMessage Listing(long? parentId, int offset, int limit)
     {
+        Listings++;
         var items = _nodes.Values.Where(n => n.ParentId == parentId && !n.Trashed).OrderBy(n => n.IsFolder ? 0 : 1).ThenBy(n => n.Name, StringComparer.OrdinalIgnoreCase).ToList();
         var page = items.Skip(offset).Take(limit).Select(ToItem).ToList();
         var folder = parentId is { } id && _nodes.TryGetValue(id, out var node) ? ToItem(node) : null;
@@ -671,6 +678,17 @@ internal sealed class FakeDriveServer : HttpMessageHandler
         ModifiedBy = node.ModifiedBy,
         IsTrashed = node.Trashed,
     };
+
+    private List<DriveCrumb> AncestorsOf(Node node)
+    {
+        var crumbs = new List<DriveCrumb>();
+        for (var parent = node.ParentId; parent is { } id && _nodes.TryGetValue(id, out var above); parent = above.ParentId)
+        {
+            crumbs.Insert(0, new DriveCrumb(above.Id, above.Name));
+        }
+
+        return crumbs;
+    }
 
     private bool IsLive(Node node)
     {

@@ -56,6 +56,11 @@ public static class SyncService
             }
 
             var account = AccountService.Current;
+            if (SetupService.IsRequired(account))
+            {
+                return new SyncStatus(SyncState.SetupRequired, SetupService.NotCompletedMessage);
+            }
+
             return account.IsSignedIn && account.IsExpired
                 ? new SyncStatus(SyncState.SignedOut, "Anmeldung abgelaufen – bitte neu anmelden")
                 : new SyncStatus(SyncState.SignedOut, "Nicht angemeldet");
@@ -92,8 +97,9 @@ public static class SyncService
         HookSettings();
         var settings = SettingsService.Get();
         var account = settings.Account;
-        if (!account.IsSignedIn || account.IsExpired)
+        if (!account.IsSignedIn || account.IsExpired || SetupService.IsRequired(account))
         {
+            // nothing is synced before the setup is done (the folder and the selection are chosen there)
             Raise(Status);
             return;
         }
@@ -242,8 +248,56 @@ public static class SyncService
     /// <summary>The answer to the mass-delete guard (true: delete; false: restore).</summary>
     public static void AnswerMassDelete(bool delete) => _engine?.AnswerMassDelete(delete);
 
-    /// <summary>The folders of the server for "Auswahl".</summary>
+    /// <summary>The folders of the server as the engine's mirror knows them.</summary>
     public static IReadOnlyList<RemoteFolder> RemoteFolders() => SampleForSnapshots?.Folders ?? _engine?.RemoteFolders() ?? [];
+
+    /// <summary>
+    /// Where the tree of "Auswahl" and of the setup gets its folders: the server, folder by folder (works before the engine ever ran), or the sample of the snapshots.
+    /// Null when not signed in. The caller disposes it.
+    /// </summary>
+    public static IFolderSource? FolderSource()
+    {
+        if (SampleForSnapshots is { } sample)
+        {
+            return new ListFolderSource(sample.Folders);
+        }
+
+        return AccountService.CreateClient(AccountService.Current) is { } client ? new ServerFolderSource(client) : null;
+    }
+
+    /// <summary>The sizes of the folders from the engine's mirror (null before the engine listed the server; the sample's in the snapshots).</summary>
+    public static FolderSizes? FolderSizes()
+    {
+        if (SampleForSnapshots is { } sample)
+        {
+            return sample.Sizes;
+        }
+
+        var mirror = _engine?.RemoteMirror();
+        return mirror is { Count: > 0 } ? Business.FolderSizes.From(mirror) : null;
+    }
+
+    /// <summary>The sizes of the folders: the engine's mirror when there is one, else one listing of the server (the setup, before anything synced).</summary>
+    public static async Task<FolderSizes?> FolderSizesAsync(CancellationToken ct)
+    {
+        if (FolderSizes() is { } known)
+        {
+            return known;
+        }
+
+        if (SampleForSnapshots is not null || AccountService.CreateClient(AccountService.Current) is not { } client)
+        {
+            return null;
+        }
+
+        using (client)
+        {
+            return await Business.FolderSizes.ScanAsync(client, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Files in these folders that changed or are new here and are not uploaded yet (the question before deselecting them); empty without an engine.</summary>
+    public static IReadOnlyList<string> UnsyncedLocalFiles(IEnumerable<long> folderIds) => _engine?.UnsyncedLocalFiles(folderIds) ?? [];
 
     private static void ScheduleResume(DateTimeOffset? until)
     {

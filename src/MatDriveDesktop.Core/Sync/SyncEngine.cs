@@ -265,6 +265,68 @@ public sealed partial class SyncEngine : IAsyncDisposable
             .OrderBy(f => f.Path, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
+    /// <summary>The mirror of the server from the last pass (files and folders), e.g. for the sizes of the folders.</summary>
+    public IReadOnlyCollection<RemoteNode> RemoteMirror() => _db.LoadRemote().Values;
+
+    /// <summary>
+    /// The files in the given folders (and below) that changed here or are new here and are not on the server yet. Deselecting such a folder keeps them on this
+    /// computer (the pass removes only unchanged copies), but they are no longer synced: the Auswahl page asks first. Paths relative to the folder, '/'.
+    /// </summary>
+    public IReadOnlyList<string> UnsyncedLocalFiles(IEnumerable<long> folderIds)
+    {
+        var ids = folderIds.ToHashSet();
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var items = _db.LoadBase();
+        var byPath = items.Values.DistinctBy(e => e.Path, SyncPath.Comparer).ToDictionary(e => e.Path, SyncPath.Comparer);
+        var result = new List<string>();
+        foreach (var folder in items.Values.Where(e => e.Kind == EntryKind.Folder && ids.Contains(e.Id)))
+        {
+            var full = SyncPath.Full(_replica.Root, folder.Path);
+            if (!Directory.Exists(full))
+            {
+                continue;
+            }
+
+            IEnumerable<string> files;
+            try
+            {
+                files = Directory.EnumerateFiles(full, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 }).ToList();
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                Log.Info($"{full} cannot be listed: {exception.Message}");
+                continue;
+            }
+
+            foreach (var file in files)
+            {
+                var path = SyncPath.Normalize(Path.GetRelativePath(_replica.Root, file).Replace('\\', '/'));
+                if (IgnoreRules.IsIgnored(SyncPath.Name(path)))
+                {
+                    continue;
+                }
+
+                if (!byPath.TryGetValue(path, out var known))
+                {
+                    result.Add(path); // new here
+                    continue;
+                }
+
+                var local = _replica.Stat(path);
+                if (local is { Kind: EntryKind.File, IsPlaceholder: false } && (local.Size != known.LocalSize || local.Mtime != known.LocalMtime))
+                {
+                    result.Add(path); // changed here
+                }
+            }
+        }
+
+        return result.Distinct(SyncPath.Comparer).Order(StringComparer.Ordinal).ToList();
+    }
+
     /// <summary>The space of the account (the last answer of the server).</summary>
     public DriveQuota? Quota => _quota;
 

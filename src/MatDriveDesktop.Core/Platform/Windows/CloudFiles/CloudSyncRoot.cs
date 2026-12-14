@@ -103,6 +103,35 @@ public static unsafe class CloudSyncRoot
         return result;
     }
 
+    /// <summary>
+    /// The folders other cloud providers (OneDrive, Dropbox, Google Drive …) registered as sync roots for this user – the setup refuses a MatDrive folder inside or
+    /// around one of them. Provider name (the part before the first '!') and folder.
+    /// </summary>
+    public static IReadOnlyList<(string Provider, string Path)> ForeignRoots()
+    {
+        var result = new List<(string, string)>();
+        var sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? "";
+        try
+        {
+            using var manager = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(SyncRootManagerKey);
+            foreach (var id in manager?.GetSubKeyNames().Where(n => n.Contains($"!{sid}!", StringComparison.OrdinalIgnoreCase)
+                                                                     && !n.StartsWith("MatDrive!", StringComparison.OrdinalIgnoreCase)) ?? [])
+            {
+                using var roots = manager!.OpenSubKey(id + @"\UserSyncRoots");
+                if (roots?.GetValue(sid) is string { Length: > 0 } path)
+                {
+                    result.Add((id[..id.IndexOf('!', StringComparison.Ordinal)], path));
+                }
+            }
+        }
+        catch (Exception exception) when (exception is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            Log.Info($"The shell's sync roots cannot be read: {exception.Message}");
+        }
+
+        return result;
+    }
+
     private const string SyncRootManagerKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager";
 
     /// <summary>The self test of the published (trimmed) program: the projection of StorageProviderSyncRootInfo is there and usable.</summary>

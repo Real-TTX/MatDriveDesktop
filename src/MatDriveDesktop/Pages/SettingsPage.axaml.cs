@@ -262,8 +262,8 @@ public partial class SettingsPage : UserControl, IDrivePage
                         Ui.OpenExternal(address);
                     }, _browserSignIn.Token))
             {
-                await SyncService.RestartAsync();
-                AccountMessage.Show("Angemeldet. Dein MatDrive wird jetzt mit diesem Computer abgeglichen.", InfoSeverity.Success);
+                AccountMessage.Show(SignedInMessage(), InfoSeverity.Success);
+                await Setup.SetupCoordinator.AfterSignInAsync(Ui.WindowOf(this));
             }
         }
         catch (BusinessException exception)
@@ -333,8 +333,8 @@ public partial class SettingsPage : UserControl, IDrivePage
             FormErrors.ShowError(this, null, "");
             await AccountService.SignInWithAppPasswordAsync(ServerUrlBox.Text ?? "", EmailBox.Text ?? "", AppPasswordBox.Text ?? "", DeviceNameBox.Text ?? "");
             AppPasswordBox.Text = "";
-            await SyncService.RestartAsync();
-            AccountMessage.Show("Angemeldet. Dein MatDrive wird jetzt mit diesem Computer abgeglichen.", InfoSeverity.Success);
+            AccountMessage.Show(SignedInMessage(), InfoSeverity.Success);
+            await Setup.SetupCoordinator.AfterSignInAsync(Ui.WindowOf(this));
         }
         catch (BusinessException exception)
         {
@@ -346,6 +346,10 @@ public partial class SettingsPage : UserControl, IDrivePage
             LoadAccount();
         }
     }
+
+    private static string SignedInMessage() => SetupService.IsRequiredNow
+        ? "Angemeldet. Richte jetzt ein, wo dein MatDrive liegt und was abgeglichen wird – vorher wird nichts synchronisiert."
+        : "Angemeldet. Dein MatDrive wird jetzt mit diesem Computer abgeglichen.";
 
     private void OnSyncNowClick(object? sender, RoutedEventArgs e) => SyncService.Kick();
 

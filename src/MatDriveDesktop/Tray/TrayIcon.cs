@@ -61,7 +61,7 @@ internal sealed class TrayIcon : IDisposable
         get
         {
             var status = SyncService.Status;
-            return SyncService.IsPaused && status.State != SyncState.SignedOut ? SyncState.Paused : status.State;
+            return SyncService.IsPaused && status.State is not (SyncState.SignedOut or SyncState.SetupRequired) ? SyncState.Paused : status.State;
         }
     }
 
@@ -152,6 +152,7 @@ internal sealed class TrayIcon : IDisposable
             SyncState.Paused => MatState.Custom("Pausiert", "--mat-warning", MatStateMark.Pause),
             SyncState.Offline => MatState.Custom("Offline", "--mat-warning", MatStateMark.Ring),
             SyncState.Error => MatState.Custom("Fehler", "--mat-danger", MatStateMark.Cross),
+            SyncState.SetupRequired => MatState.Custom(SetupService.NotCompletedMessage, "--mat-warning", MatStateMark.Ring),
             _ => MatState.Custom("Nicht angemeldet", "--mat-text-muted", MatStateMark.Dot),
         };
         _menu.TooltipText = state == SyncState.Paused ? SyncService.PausedMessage() : Texts.StatusLine(status);
@@ -177,6 +178,11 @@ internal sealed class TrayIcon : IDisposable
             _menu.AddOwn("Anmelden …", () => _app.ShowMainWindow(window => window.ShowSettings(Pages.SettingsPage.AccountTab)));
         }
 
+        if (SetupService.IsRequired(account))
+        {
+            _menu.AddOwn("Einrichtung fortsetzen …", () => _app.ShowSetup());
+        }
+
         var recent = SyncService.RecentChanges();
         if (recent.Count > 0)
         {
@@ -188,7 +194,7 @@ internal sealed class TrayIcon : IDisposable
             }
         }
 
-        if (account.IsSignedIn && !account.IsExpired)
+        if (account.IsSignedIn && !account.IsExpired && !SetupService.IsRequired(account))
         {
             _menu.AddOwnSeparator();
             if (SyncService.IsPaused)

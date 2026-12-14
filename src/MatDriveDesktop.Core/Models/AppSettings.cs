@@ -105,8 +105,17 @@ public sealed record AccountSettings
     /// <summary>The synced folder (empty: <see cref="Business.AccountService.DefaultFolder"/>).</summary>
     public string Folder { get; init; } = "";
 
-    /// <summary>Selective sync: the remote folders (ids) that are NOT on this computer.</summary>
+    /// <summary>
+    /// Selective sync: the remote folders (ids) that are NOT on this computer – the top-most unticked folders of the tree (<see cref="Business.FolderSelection"/>).
+    /// Everything else is synced, also folders that appear later inside an included or partly included folder.
+    /// </summary>
     public IReadOnlyList<long> ExcludedFolderIds { get; init; } = [];
+
+    /// <summary>
+    /// The first-start setup (<see cref="Business.SetupService"/>: folder, selection, files on demand) is done: only then the sync starts. False right after a sign-in
+    /// of a new account; null = settings written before the setup existed (release 0.1.4 and older, an installation that syncs already) – counts as done.
+    /// </summary>
+    public bool? SetupCompleted { get; init; }
 
     /// <summary>A server answered 401 on a fresh request: the sign-in expired; the account stays named until the person signs in again or out.</summary>
     public bool IsExpired { get; init; }

@@ -336,6 +336,7 @@ public static class AccountService
     private static void Complete(ServerKind kind, string url, string userName, string displayName, string deviceName, long deviceId, string secret)
     {
         var previous = Current;
+        var sameAccount = previous.IsSignedIn && previous.Key == KeyOf(url, userName);
         var account = new AccountSettings
         {
             Kind = kind,
@@ -347,6 +348,8 @@ public static class AccountService
             Folder = previous.Folder,
             ExcludedFolderIds = previous.Key == KeyOf(url, userName) ? previous.ExcludedFolderIds : [],
             SyncRootPath = previous.SyncRootPath,
+            // a new account (or the first sign-in) goes through the setup before anything is synced; the same account signed in again keeps its state
+            SetupCompleted = sameAccount ? previous.SetupCompleted : false,
         };
         SecretService.Save(SecretPrefix + account.Key, secret);
         SettingsService.UpdateAccount(_ => account);

@@ -50,6 +50,7 @@ public sealed class AccountTests : IDisposable
         var settingsFile = File.ReadAllText(Core.Infrastructure.AppPaths.SettingsFile);
         Assert.DoesNotContain(FakeDriveServer.Password, settingsFile);
 
+        _data.FinishSetup();
         SyncService.Start();
         await Until(() => File.Exists(Path.Combine(folder, "Willkommen.txt")) && SyncService.Status.State == SyncState.UpToDate);
         Assert.Equal("Hallo Anna", File.ReadAllText(Path.Combine(folder, "Willkommen.txt")));
@@ -76,6 +77,7 @@ public sealed class AccountTests : IDisposable
         var folder = Path.Combine(_data.Folder, "MatDrive");
         SettingsService.SetFolder(folder);
         await AccountService.SignInWithAppPasswordAsync(FakeDriveServer.Url, FakeDriveServer.Email, FakeDriveServer.Password, "ANNA-PC");
+        _data.FinishSetup();
         SyncService.Start();
         await Until(() => SyncService.Status.State == SyncState.UpToDate);
 
@@ -99,6 +101,7 @@ public sealed class AccountTests : IDisposable
         _server.AddFile("Bleibt.txt", "auf der Platte");
         await AccountService.SignInWithAppPasswordAsync(FakeDriveServer.Url, FakeDriveServer.Email, FakeDriveServer.Password, "ANNA-PC");
         var account = AccountService.Current;
+        _data.FinishSetup();
         SyncService.Start();
         await Until(() => File.Exists(Path.Combine(folder, "Bleibt.txt")));
 

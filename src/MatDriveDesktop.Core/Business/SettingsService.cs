@@ -52,38 +52,29 @@ public static class SettingsService
     }
 
     /// <summary>
-    /// The synced folder: an absolute path that is not the data folder of MatDrive or inside it, not the top of a drive, and empty or the folder used so far. The sync
-    /// starts again in the new folder (files of the old one stay where they are).
+    /// The synced folder (Einstellungen › Ordner, while the sync runs): a folder <see cref="FolderRules"/> allows, and empty or the folder used so far (the setup
+    /// may merge a folder that is not empty: <see cref="SetupService.Complete"/>). The sync starts again in the new folder (files of the old one stay where they are).
     /// </summary>
     public static AppSettings SetFolder(string folder)
     {
         AccessPolicy.EnsureConfigurationEditable();
-        if (string.IsNullOrWhiteSpace(folder) || !Path.IsPathFullyQualified(folder))
-        {
-            throw new BusinessException("Bitte einen vollständigen Pfad angeben.", nameof(AccountSettings.Folder));
-        }
-
-        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-        if (Path.GetPathRoot(full) is { } root && string.Equals(Path.TrimEndingDirectorySeparator(root), full, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new BusinessException("Ein ganzes Laufwerk kann nicht der MatDrive-Ordner sein.", nameof(AccountSettings.Folder));
-        }
-
-        var data = Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppPaths.DataDirectory));
-        if (full.StartsWith(data, StringComparison.OrdinalIgnoreCase) || data.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new BusinessException("Der Ordner darf nicht im Datenordner von MatDrive liegen (oder ihn enthalten).", nameof(AccountSettings.Folder));
-        }
-
+        var check = FolderRules.Check(folder, Get().FilesOnDemand);
         var current = AccountService.FolderOf(Get().Account);
-        if (!string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(current)), full, StringComparison.OrdinalIgnoreCase)
-            && Directory.Exists(full) && Directory.EnumerateFileSystemEntries(full).Any())
+        if (!string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(current)), check.FullPath, StringComparison.OrdinalIgnoreCase) && !check.IsEmpty)
         {
             throw new BusinessException("Der Ordner ist nicht leer – bitte einen leeren oder neuen Ordner wählen.", nameof(AccountSettings.Folder));
         }
 
-        return UpdateAccount(account => account with { Folder = full });
+        return UpdateAccount(account => account with { Folder = check.FullPath });
     }
+
+    /// <summary>The setup's choice in one step (checked by <see cref="SetupService.Complete"/>): folder, selection, files on demand, and the setup is done.</summary>
+    internal static AppSettings ApplySetup(string folder, IReadOnlyList<long> excludedFolderIds, bool filesOnDemand) =>
+        Save(settings => settings with
+        {
+            FilesOnDemand = filesOnDemand,
+            Account = settings.Account with { Folder = folder, ExcludedFolderIds = excludedFolderIds, SetupCompleted = true },
+        });
 
     /// <summary>Selective sync: the remote folders that are not on this computer.</summary>
     public static AppSettings SetExcludedFolders(IEnumerable<long> folderIds)

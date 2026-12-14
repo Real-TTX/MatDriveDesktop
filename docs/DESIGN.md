@@ -97,7 +97,7 @@ ThixGlide. Two projects + tests: `src/MatDriveDesktop.Core` (no UI), `src/MatDri
   the tray / menu bar. The first start after the setup opens the window once (sign-in), later starts stay in the tray.
 - Tray icon states: aktuell (check), synchronisiert (arrows, animated), pausiert, offline, Fehler, nicht angemeldet. Tray menu: MatDrive-Ordner öffnen,
   Im Browser öffnen, the last 5 changes, Pause 30 min / 2 h / bis morgen / Fortsetzen, Einstellungen …, Beenden.
-- Window pages: Übersicht (state, space used/total, account, folder), Aktivität (list of transfers and changes, errors), Auswahl (selective sync: tick folders;
+- Window pages: Übersicht (state, space used/total, account, folder), Aktivität (list of transfers and changes, errors), Auswahl (selective sync: the folder tree with tri-state ticks, see "First-start setup" below;
   with files on demand a hint that Explorer's "Immer auf diesem Gerät behalten" keeps a folder here), Einstellungen (Konto/Server, Ordner with "Dateien bei
   Bedarf" / "Alle Dateien herunterladen", Bandbreite, Autostart, Updates, Info).
 
@@ -217,6 +217,37 @@ As built in the .NET app (14.12.2026, `Business/FileProviderMode`, `Business/Fil
 - Tests: `FileProviderTests` (decision, every helper command and answer with a fake runner, account JSON on stdin, the app against `FakeDriveServer` with a fake
   helper: switched off → on, push → signal + activity, kick, pause, domain re-added, sign-out) and a headless UI test of the card, the tray item and Auswahl.
   Not run on a real Mac yet (docs/MACOS-CHECKS.md).
+
+## First-start setup and selective sync (owner, 14.12.2026)
+
+The owner asked for more options at install time ("evtl. Custom?") and for choosing folders selectively, also deep inside ("nur Unterordner A oder A und B").
+Decided: the installer keeps its generic switches (MatLauncher only knows desktop shortcut, autostart, automatic updates, tray, file types, and nobody is
+signed in at install time, so the server's folders cannot be chosen there). Instead:
+
+- **A setup after the sign-in** ("Einrichtung", MatDesktop's setup-window look, Schritt n von m, Weiter / Zurück / Später), shown after the first sign-in
+  and after signing in to another account, **before anything syncs** (`AccountSettings.SetupCompleted`; settings of 0.1.4 and older have no value and
+  count as done, so an update never interrupts a running installation):
+  1. **Ordner** – default `~/MatDrive`, "Ändern …". Refused: a relative path, a drive, MatDrive's data folder, system folders (Windows, the programs,
+     ProgramData, AppData; macOS /System, /Library, /usr …, ~/Library – themselves, inside or around), the home and the folder of all homes, a folder
+     inside or around another cloud's (OneDrive, Dropbox, iCloud, Google Drive, every sync root another provider registered with Windows). A folder that
+     is not empty is merged (said on the step and in the summary). Windows: a drive without files on demand (FAT/exFAT, network) says so – every file.
+  2. **Was synchronisieren** – "Alles in MatDrive" (default) or "Nur ausgewählte Ordner" with the folder tree.
+  3. Windows only: **Dateien bei Bedarf** (default) or **Alle Dateien herunterladen**.
+  4. **Zusammenfassung** – folder, selection ("Alles", "1 Ordner: Projekte/A"), files, and what is downloaded (0 with placeholders) against the free space
+     of the folder's drive (a warning when it does not fit, with 10 % / at most 1 GB kept free); "Synchronisierung starten".
+  - macOS with the File Provider: Finder decides – the setup only explains it, then the summary.
+  - "Später" (or closing): signed in, state "Einrichtung nicht abgeschlossen" (title bar, an Übersicht card and a tray item "Einrichtung fortsetzen …",
+    a tray picture of its own); the next start with the window open shows the setup again.
+- **The folder tree** (one control for the setup and Auswahl): loaded lazily from the server (`GET /api/v1/drive/items?parentId=`, folders first, page by
+  page), so it works before the engine ever ran; tri-state boxes (ticked / not / partly) to any depth; "Alle auswählen" / "Keine"; sizes from the
+  engine's mirror or, in the setup, from one listing of the feed from 0; keys ↑ ↓ ← → Space Enter.
+- **The model stays an exclusion list** – the minimal set of excluded folder ids. Unticking a folder excludes it (and forgets exclusions below it);
+  ticking a folder below an excluded one removes that exclusion and excludes its siblings on the way down: "only `Projekte/A`" = all other top folders +
+  `Projekte/B` + `Projekte/C`. A partial folder is synced itself (its loose files too). New folders that appear later inside an included or partial
+  folder are synced (as Dropbox does). A switch "Neue Ordner automatisch synchronisieren" was **not** built: it would need an inclusion list per partial
+  folder and the engine to exclude new folders on its own – not a clean fit for the exclusion model.
+- **Deselecting** never loses data (the engine removes only unchanged copies; changed and new files stay here, not synced any more). Auswahl names the
+  files that are not uploaded yet and asks before it saves.
 
 ## Releases and the launcher
 

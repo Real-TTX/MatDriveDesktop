@@ -161,6 +161,7 @@ public sealed class CloudFilesTests(ITestOutputHelper output)
         AccountService.HandlerForTests = () => server;
         await AccountService.SignInWithAppPasswordAsync(FakeDriveServer.Url, FakeDriveServer.Email, FakeDriveServer.Password, "PC");
         SettingsService.SetFolder(Path.Combine(data.Folder, "MatDrive"));
+        data.FinishSetup();
 
         SyncService.Start();
 
@@ -193,6 +194,7 @@ public sealed class CloudFilesTests(ITestOutputHelper output)
         await AccountService.SignInWithAppPasswordAsync(FakeDriveServer.Url, FakeDriveServer.Email, FakeDriveServer.Password, "PC");
         var folder = Path.Combine(data.Folder, "MatDrive");
         SettingsService.SetFolder(folder);
+        data.FinishSetup();
         var id = CloudSyncRoot.IdFor(SettingsService.Get().Account.Key);
         try
         {

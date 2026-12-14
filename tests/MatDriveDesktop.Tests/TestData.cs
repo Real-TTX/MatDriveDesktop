@@ -35,10 +35,23 @@ internal sealed class TestData : IDisposable
         Ui.OpenExternalForTests = _ => { }; // never a real browser or folder
         FileSystemActions.ForTests = (_, _) => { };
         ProcessRunner.ForTests = (_, _) => new ProcessResult(0, "", "");
+        // the folder rules: system folders of the test's own (the temp folder lies in AppData / /var), no other cloud, never the real volume's free space
+        FolderRules.SystemFoldersForTests = () => [(Path.Combine(Folder, "Windows"), false), (Path.Combine(Folder, "Users", "anna"), true)];
+        FolderRules.OtherCloudFoldersForTests = () => [];
+        FolderRules.FreeBytesForTests = null;
+        FolderRules.PlatformForTests = _ => new OnDemandPlatform(OperatingSystem.IsWindows(), new Version(10, 0, 26100), "NTFS", IsNetworkDrive: false);
         AppInfo.Pin("1.0.0", "release", 1, "ANNA-PC");
     }
 
     public string Folder { get; }
+
+    /// <summary>The setup after the sign-in, done as it is (the account's folder, everything, the setting of files on demand): the sync may start.</summary>
+    public void FinishSetup()
+    {
+        var plan = SetupService.DefaultPlan();
+        Assert.StartsWith(Folder, plan.Folder); // never the real ~/MatDrive
+        SetupService.Complete(plan);
+    }
 
     public void Dispose()
     {
@@ -48,6 +61,10 @@ internal sealed class TestData : IDisposable
         SyncService.RecycleBinForTests = null;
         SyncService.SampleForSnapshots = null;
         ProcessRunner.ForTests = null;
+        FolderRules.SystemFoldersForTests = null;
+        FolderRules.OtherCloudFoldersForTests = null;
+        FolderRules.FreeBytesForTests = null;
+        FolderRules.PlatformForTests = null;
         CloudClient.HandlerForTests = null;
         AccountService.HandlerForTests = null;
         Ui.OpenExternalForTests = null;

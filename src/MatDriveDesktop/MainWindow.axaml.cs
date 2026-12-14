@@ -271,6 +271,10 @@ public partial class MainWindow : MatWindow
         {
             ShowSettings(SettingsPage.AccountTab);
         }
+        else if (status.State == SyncState.SetupRequired)
+        {
+            Setup.SetupCoordinator.Show(this);
+        }
         else if (SyncService.IsPaused)
         {
             SyncService.Resume();
@@ -289,13 +293,14 @@ public partial class MainWindow : MatWindow
     internal void RefreshStatus()
     {
         var status = SyncService.Status;
-        var paused = SyncService.IsPaused && status.State != SyncState.SignedOut;
+        var paused = SyncService.IsPaused && status.State is not (SyncState.SignedOut or SyncState.SetupRequired);
         var state = paused ? SyncState.Paused : status.State;
         StatusIcon.Icon = Texts.StateIcon(state);
         StatusIcon.Use(MatIcon.ForegroundProperty, Texts.StateToken(state));
         (StatusText.Text, var tip, var name) = state switch
         {
             SyncState.SignedOut => ($"{status.Message} – anmelden", "Mit MatCloud oder einem MatDrive anmelden", "Anmelden"),
+            SyncState.SetupRequired => ($"{status.Message} – fortsetzen", "Ordner und Auswahl festlegen, dann startet der Abgleich", "Einrichtung fortsetzen"),
             SyncState.Paused => ($"{SyncService.PausedMessage()} – fortsetzen", "Den Abgleich fortsetzen", "Fortsetzen"),
             SyncState.Error => (status.Message, "Was nicht geklappt hat, steht in der Übersicht und unter Aktivität", "Übersicht"),
             _ => (Texts.StatusLine(status), "Den Abgleich für 30 Minuten pausieren", "Pausieren"),

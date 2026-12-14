@@ -96,6 +96,9 @@ public enum SyncState
 
     /// <summary>Something needs the person: items that failed, a full drive, a mass delete waiting for an answer.</summary>
     Error,
+
+    /// <summary>Signed in, but the first-start setup (folder, selection) is not done: nothing is synced yet (<see cref="Business.SetupService"/>).</summary>
+    SetupRequired,
 }
 
 /// <summary>The state with its words, what is on its way and the space of the account.</summary>

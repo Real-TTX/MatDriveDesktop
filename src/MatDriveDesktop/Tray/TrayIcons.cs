@@ -10,7 +10,7 @@ namespace MatDriveDesktop.Tray;
 /// <summary>
 /// The icons of MatDrive's tray (TRAY-02 with a sign in the dot): the mark with the state as a dot at the bottom right in a cut-out of the mark (seen on a light and a dark
 /// task bar), and in the dot a sign cut out – a check (aktuell), two turning arrows (synchronisiert, <see cref="Frames"/> pictures), a pause sign (pausiert), a dash
-/// (offline), an exclamation mark (Fehler), a ring without a sign (nicht angemeldet). On Windows the dot has the colour of the state; a macOS template image is black
+/// (offline), an exclamation mark (Fehler), a ring without a sign (nicht angemeldet), a ring with a dot in it (Einrichtung nicht abgeschlossen). On Windows the dot has the colour of the state; a macOS template image is black
 /// on transparent (the menu bar paints it light or dark), so there the sign carries the state. Drawn at run time from the one mark – no asset per state.
 /// </summary>
 internal static class TrayIcons
@@ -63,7 +63,7 @@ internal static class TrayIcons
         {
             SyncState.UpToDate => "--mat-success",
             SyncState.Syncing or SyncState.Starting => "--mat-info",
-            SyncState.Paused or SyncState.Offline => "--mat-warning",
+            SyncState.Paused or SyncState.Offline or SyncState.SetupRequired => "--mat-warning",
             SyncState.Error => "--mat-danger",
             _ => "--mat-text-faint",
         };
@@ -83,6 +83,15 @@ internal static class TrayIcons
             SyncState.Paused => Path("M6.2,5.5 H9 V14.5 H6.2 Z M11,5.5 H13.8 V14.5 H11 Z"),
             SyncState.Offline => Path("M4.5,8.6 H15.5 V11.4 H4.5 Z"),
             SyncState.Error => Path("M8.6,4.2 H11.4 V11.8 H8.6 Z M8.6,13.4 H11.4 V16.2 H8.6 Z"),
+            SyncState.SetupRequired => new GeometryGroup
+            {
+                FillRule = FillRule.EvenOdd,
+                Children =
+                {
+                    new EllipseGeometry(new Rect(c.X - r * 0.55, c.Y - r * 0.55, r * 1.1, r * 1.1)),
+                    new EllipseGeometry(new Rect(c.X - r * 0.22, c.Y - r * 0.22, r * 0.44, r * 0.44)),
+                },
+            },
             _ => new EllipseGeometry(new Rect(c.X - r * 0.55, c.Y - r * 0.55, r * 1.1, r * 1.1)),
         };
     }

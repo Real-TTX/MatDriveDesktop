@@ -5,7 +5,11 @@ using MatDriveDesktop.Core.Sync;
 namespace MatDriveDesktop.Core.Business;
 
 /// <summary>What the pages show instead of a running engine (the snapshots of "MatDrive --snapshot", the UI tests).</summary>
-public sealed record SampleView(SyncStatus Status, IReadOnlyList<ActivityEntry> Activity, IReadOnlyList<RemoteFolder> Folders);
+public sealed record SampleView(SyncStatus Status, IReadOnlyList<ActivityEntry> Activity, IReadOnlyList<RemoteFolder> Folders)
+{
+    /// <summary>The sizes of the folders (what the engine's mirror would know).</summary>
+    public FolderSizes? Sizes { get; init; }
+}
 
 /// <summary>
 /// The sample account of the snapshots and the UI tests: Anna at matcloud.info, her folder with Projekte, Fotos and Rechnungen, two files on their way, the last changes
@@ -17,8 +21,11 @@ public static class SampleData
 
     public const string UserName = "anna@example.com";
 
-    /// <summary>Signs the sample account in (settings only: no secret, no engine) with the folder <paramref name="folder"/>.</summary>
-    public static void SignIn(string folder) => SettingsService.UpdateAccount(_ => new AccountSettings
+    /// <summary>
+    /// Signs the sample account in (settings only: no secret, no engine) with the folder <paramref name="folder"/>; <paramref name="setupCompleted"/> false = right
+    /// after the sign-in, before the setup.
+    /// </summary>
+    public static void SignIn(string folder, bool setupCompleted = true) => SettingsService.UpdateAccount(_ => new AccountSettings
     {
         Kind = ServerKind.MatCloud,
         ServerUrl = Server,
@@ -27,10 +34,41 @@ public static class SampleData
         DeviceName = "ANNA-PC",
         DeviceId = 42,
         Folder = folder,
-        ExcludedFolderIds = [7],
+        ExcludedFolderIds = setupCompleted ? [7] : [],
+        SetupCompleted = setupCompleted,
     });
 
-    public static SampleView View(bool syncing = true, MassDeletePrompt? massDelete = null)
+    /// <summary>The folders of Anna's drive.</summary>
+    public static IReadOnlyList<RemoteFolder> Folders { get; } =
+    [
+        new(3, null, "Fotos", "Fotos"),
+        new(4, 3, "Urlaub", "Fotos/Urlaub"),
+        new(7, 3, "Archiv 2019–2023", "Fotos/Archiv 2019–2023"),
+        new(1, null, "Projekte", "Projekte"),
+        new(2, 1, "Umbau 2026", "Projekte/Umbau 2026"),
+        new(5, null, "Rechnungen", "Rechnungen"),
+        new(6, 5, "2026", "Rechnungen/2026"),
+    ];
+
+    /// <summary>The sizes of Anna's folders (3.4 GB in all, most of it the photo archive).</summary>
+    public static FolderSizes Sizes()
+    {
+        var now = AppClock.Now;
+        var nodes = Folders.Select(f => new RemoteNode(f.Id, f.ParentId, EntryKind.Folder, f.Name, 0, null, null, now, null)).ToList();
+        var id = 100L;
+        void File(long? parent, long bytes) => nodes.Add(new RemoteNode(id++, parent, EntryKind.File, $"Datei {id}", bytes, "\"1\"", null, now, null));
+        File(null, 4_800_000); // loose files in MatDrive
+        File(3, 35_000_000);
+        File(4, 640_000_000);
+        File(7, 2_150_000_000);
+        File(1, 96_000_000);
+        File(2, 312_000_000);
+        File(5, 36_000_000);
+        File(6, 12_400_000);
+        return FolderSizes.From(nodes);
+    }
+
+    public static SampleView View(bool syncing = true, MassDeletePrompt? massDelete = null, bool setupRequired = false)
     {
         var now = AppClock.Now;
         var status = syncing
@@ -49,6 +87,11 @@ public static class SampleData
             status = new SyncStatus(SyncState.Error, $"{massDelete.Total} Dateien sollen gelöscht werden – bitte bestätigen") { MassDelete = massDelete };
         }
 
+        if (setupRequired)
+        {
+            return new SampleView(new SyncStatus(SyncState.SetupRequired, SetupService.NotCompletedMessage), [], Folders) { Sizes = Sizes() };
+        }
+
         status = status with { LastSync = now.AddMinutes(-2), UsedBytes = 3_650_000_000, QuotaBytes = 10_737_418_240 };
         IReadOnlyList<ActivityEntry> activity =
         [
@@ -61,16 +104,6 @@ public static class SampleData
             new(now.AddMinutes(-41), ActivityKind.DeletedThere, "Fotos/Unscharf.jpg", "Auf dem Server entfernt – hier im Papierkorb."),
             new(now.AddHours(-2), ActivityKind.Created, "Rechnungen/2026/Internet November.pdf", "Hochgeladen (64 KB)"),
         ];
-        IReadOnlyList<RemoteFolder> folders =
-        [
-            new(3, null, "Fotos", "Fotos"),
-            new(4, 3, "Urlaub", "Fotos/Urlaub"),
-            new(7, 3, "Archiv 2019–2023", "Fotos/Archiv 2019–2023"),
-            new(1, null, "Projekte", "Projekte"),
-            new(2, 1, "Umbau 2026", "Projekte/Umbau 2026"),
-            new(5, null, "Rechnungen", "Rechnungen"),
-            new(6, 5, "2026", "Rechnungen/2026"),
-        ];
-        return new SampleView(status with { ErrorCount = massDelete is null ? 1 : 0 }, activity, folders);
+        return new SampleView(status with { ErrorCount = massDelete is null ? 1 : 0 }, activity, Folders) { Sizes = Sizes() };
     }
 }

@@ -26,7 +26,16 @@ Menüleiste und gleicht im Hintergrund ab, wie Dropbox oder OneDrive.
   (`~/Library/CloudStorage/MatDrive-<Konto>`), Dateien kommen beim Öffnen, Rechtsklick › „Herunterladen“ / „Download entfernen“. MatDrive sagt
   dem Finder sofort Bescheid, wenn sich auf dem Server etwas ändert. Ist MatDrive in den Systemeinstellungen noch ausgeschaltet (macOS 15),
   zeigen Übersicht und Menüleiste den Weg dorthin (Allgemein › Anmeldeobjekte & Erweiterungen › Datei-Anbieter).
-- **Auswahl:** Ordner, die nur auf dem Server bleiben sollen, einfach abhaken – Platz gespart, im Browser weiter da.
+- **Einrichtung nach der Anmeldung:** bevor irgendetwas abgeglichen wird, fragt MatDrive in vier Schritten: **wo** der MatDrive-Ordner liegt
+  (Standard `~/MatDrive`; ein Ordner, der nicht leer ist, wird zusammengeführt – Systemordner, ganze Laufwerke und Ordner anderer Cloud-Programme
+  lehnt MatDrive ab), **was** auf diesen Computer kommt („Alles in MatDrive“ oder „Nur ausgewählte Ordner“), unter Windows **Dateien bei
+  Bedarf** oder **alle Dateien**, und zeigt zum Schluss, wie viel heruntergeladen wird und ob es auf das Laufwerk passt. Erst „Synchronisierung
+  starten“ legt los. „Später“ lässt dich angemeldet – Übersicht und Infobereich führen zurück („Einrichtung fortsetzen“). Mit dem File Provider
+  (Mac) entscheidet der Finder, die Einrichtung erklärt das nur.
+- **Auswahl:** ein Ordnerbaum mit Haken – bis in jede Tiefe, z. B. nur `Projekte/A` oder `Projekte/A` und `Projekte/B`. Ein gefülltes Kästchen heißt:
+  nur ein Teil des Ordners liegt hier. Neue Ordner in einem ausgewählten Ordner kommen von selbst dazu (wie bei Dropbox), Dateien direkt in
+  MatDrive sind immer hier. Die Größe jedes Ordners steht daneben. Wer Ordner abwählt, in denen noch nicht hochgeladene Dateien liegen, wird
+  gefragt – sie bleiben auf dem Computer, werden aber nicht mehr abgeglichen.
 - **Pausieren** für 30 Minuten, 2 Stunden oder bis morgen – im Infobereich, in der Titelleiste oder in der Übersicht.
 - **Ehrlich bei Problemen:** Namen, die Windows oder der Server nicht erlauben (`< > : " / \ | ? *`, Punkt oder Leerzeichen am Ende), werden
   nie still umbenannt, sondern unter **Aktivität** gemeldet; ein voller Speicher hält nur das Hochladen an; eine abgelaufene Anmeldung meldet sich.
@@ -42,7 +51,15 @@ Menüleiste und gleicht im Hintergrund ab, wie Dropbox oder OneDrive.
 
 | Aktivität | Auswahl |
 |---|---|
-| ![Was hin- und herging, mit Fehlern und Konflikten](docs/images/main-activity-light.png) | ![Welche Ordner auf diesem Computer liegen](docs/images/main-selection-dark.png) |
+| ![Was hin- und herging, mit Fehlern und Konflikten](docs/images/main-activity-light.png) | ![Der Ordnerbaum: Fotos nur teilweise, ohne das Archiv](docs/images/main-selection-dark.png) |
+
+| Einrichtung: der Ordner | Einrichtung: was synchronisiert wird |
+|---|---|
+| ![Wo der MatDrive-Ordner liegt](docs/images/wizard-folder-light.png) | ![Alles oder nur ausgewählte Ordner, im Baum gewählt](docs/images/wizard-selection-light.png) |
+
+| Einrichtung: Dateien bei Bedarf (Windows) | Einrichtung: Zusammenfassung |
+|---|---|
+| ![Dateien bei Bedarf oder alle Dateien](docs/images/wizard-files-light.png) | ![Ordner, Auswahl, Größe und freier Platz – dann geht es los](docs/images/wizard-summary-dark.png) |
 
 | Anmelden | Der Code im Browser |
 |---|---|
@@ -55,9 +72,11 @@ Menüleiste und gleicht im Hintergrund ab, wie Dropbox oder OneDrive.
 Das Symbol im Infobereich (Windows) und in der Menüleiste (macOS):
 ![aktuell](docs/images/tray-uptodate-windows.png) ![synchronisiert](docs/images/tray-syncing-windows.png) ![pausiert](docs/images/tray-paused-windows.png)
 ![offline](docs/images/tray-offline-windows.png) ![Fehler](docs/images/tray-error-windows.png) ![nicht angemeldet](docs/images/tray-signedout-windows.png)
+![nicht eingerichtet](docs/images/tray-setuprequired-windows.png)
 &nbsp;
 ![aktuell](docs/images/tray-uptodate-macos.png) ![synchronisiert](docs/images/tray-syncing-macos.png) ![pausiert](docs/images/tray-paused-macos.png)
 ![offline](docs/images/tray-offline-macos.png) ![Fehler](docs/images/tray-error-macos.png) ![nicht angemeldet](docs/images/tray-signedout-macos.png)
+![nicht eingerichtet](docs/images/tray-setuprequired-macos.png)
 
 ## Installieren
 
@@ -65,8 +84,10 @@ Das Symbol im Infobereich (Windows) und in der Menüleiste (macOS):
   Benutzerkonto, ohne Administratorrechte; „Beim Anmelden starten“ ist an.
 - **macOS:** `MatDrive-macOS-arm64.dmg` (Apple Silicon) bzw. `-x64.dmg` (Intel), MatDrive nach „Programme“ ziehen.
 
-Beim ersten Start öffnet sich das Fenster zum Anmelden; danach lebt MatDrive im Infobereich. Der Ordner ist `%USERPROFILE%\MatDrive` bzw.
-`~/MatDrive` (Einstellungen › Ordner; dort auch „Dateien bei Bedarf“ / „Alle Dateien herunterladen“).
+Beim ersten Start öffnet sich das Fenster zum Anmelden, danach die Einrichtung (Ordner, Auswahl, Dateien bei Bedarf); danach lebt MatDrive im
+Infobereich. Die Installation selbst fragt nur das Übliche (Autostart, Verknüpfung, Updates): beim Installieren ist noch niemand angemeldet,
+die Ordner des Servers lassen sich erst danach wählen. Später änderbar: Einstellungen › Ordner (dort auch „Dateien bei Bedarf“ / „Alle Dateien
+herunterladen“) und Auswahl.
 
 ## Grenzen (erste Version)
 
@@ -75,6 +96,8 @@ Beim ersten Start öffnet sich das Fenster zum Anmelden; danach lebt MatDrive im
   Dateien, die nur online waren, verschwinden aus ihm (sie bleiben auf dem Server).
 - Im Explorer gibt es noch keine Einträge „Link kopieren“ / „Im Browser öffnen“.
 - Ein Konto zur Zeit; geteilte Laufwerke (Shared Drives) noch nicht, nur „Meine Ablage“.
+- Neue Ordner, die in einem ausgewählten (oder teilweise ausgewählten) Ordner entstehen, kommen immer auf diesen Computer – einen Schalter
+  „Neue Ordner automatisch synchronisieren“ gibt es nicht (die Auswahl merkt sich nur, was abgewählt ist).
 - Eine Umbenennung nur der Groß-/Kleinschreibung auf diesem Computer wird unter Windows und macOS nicht erkannt.
 
 ## Entwickeln

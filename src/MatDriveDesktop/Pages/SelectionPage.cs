@@ -6,38 +6,35 @@ using MatDriveDesktop.Controls;
 using MatDriveDesktop.Core.Business;
 using MatDriveDesktop.Core.Models;
 using MatDriveDesktop.Core.Sync;
+using MatDriveDesktop.Dialogs;
 
 namespace MatDriveDesktop.Pages;
 
 /// <summary>
-/// "Auswahl" (selective sync): the folders of the server with a tick each – a ticked folder is on this computer, an unticked one only on the server (with everything
-/// in it). "Übernehmen" saves the choice (SettingsService.SetExcludedFolders); the next pass removes unchanged copies of folders no longer ticked and brings ticked ones.
+/// "Auswahl" (selective sync): the folder tree of the server (<see cref="FolderTree"/>, the same as in the setup) with a tri-state tick per folder – ticked: on this
+/// computer, not ticked: only on the server, partly: some folders inside are not here. "Übernehmen" saves the minimal set of excluded folders
+/// (SettingsService.SetExcludedFolders); the next pass removes unchanged copies of folders no longer ticked and brings ticked ones. Before folders with files that are
+/// not uploaded yet are deselected it asks (those files stay here, but are no longer synced).
 /// </summary>
 public sealed class SelectionPage : UserControl, IDrivePage
 {
-    private readonly StackPanel _folders = new() { Spacing = 2 };
+    private readonly FolderTree _tree = new();
     private readonly InfoBar _message = new();
     private readonly InfoBar _modeHint = new();
     private readonly TextBlock _empty = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false }.Themed("MatText.Muted");
     private readonly Button _applyButton = PageLayout.Primary("check", "Übernehmen");
-    private readonly Button _allButton = PageLayout.Button("list-checks", "Alle auswählen");
-    private readonly Dictionary<long, CheckBox> _boxes = [];
-    private IReadOnlyList<RemoteFolder> _list = [];
-    private bool _loading;
-
     private readonly Border _card;
+    private string? _loadedFor;
 
     public SelectionPage()
     {
         this.Use(BackgroundProperty, "Mat.Surface");
-        _card = new Border { Margin = new Thickness(0, 16, 0, 0), Child = new StackPanel { Children = { _empty, _folders } } }.Themed("MatCard");
-        _applyButton.Click += (_, _) => Apply();
-        _allButton.Click += (_, _) =>
+        _card = new Border { Margin = new Thickness(0, 16, 0, 0), Child = _tree };
+        _applyButton.Click += async (_, _) => await ApplyAsync();
+        _tree.SelectionChanged += (_, _) =>
         {
-            foreach (var box in _boxes.Values)
-            {
-                box.IsChecked = true;
-            }
+            _message.Hide();
+            UpdateApply();
         };
         Content = new ScrollViewer
         {
@@ -51,124 +48,148 @@ public sealed class SelectionPage : UserControl, IDrivePage
                     PageLayout.Header(new TextBlock { Text = "Auswahl" }.Themed("MatText.PageTitle"),
                         new TextBlock
                         {
-                            Text = "Welche Ordner auf diesem Computer liegen. Ein Ordner ohne Haken bleibt nur auf dem Server – Platz gespart, im Browser weiter erreichbar. " +
-                                   "Dateien direkt in MatDrive sind immer hier.",
+                            Text = "Welche Ordner auf diesem Computer liegen. Ein Ordner ohne Haken bleibt nur auf dem Server – Platz gespart, im Browser weiter erreichbar; " +
+                                   "ein gefülltes Kästchen heißt: nur ein Teil liegt hier. Neue Ordner in einem ausgewählten Ordner kommen von selbst dazu, Dateien direkt in MatDrive " +
+                                   "sind immer hier.",
                             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
                         }.Themed("MatText.Muted")),
                     _modeHint,
                     _message,
+                    _empty,
                     _card,
-                    new ActionBar { Margin = new Thickness(0, 16, 0, 0), Children = { _applyButton, _allButton } },
+                    new ActionBar { Margin = new Thickness(0, 16, 0, 0), Children = { _applyButton } },
                 },
             },
         };
         Load();
     }
 
-    public IReadOnlyDictionary<long, CheckBox> Boxes => _boxes;
+    public FolderTree Tree => _tree;
 
     public Button ApplyButton => _applyButton;
 
-    public void Refresh() => Load();
+    public InfoBar Message => _message;
+
+    /// <summary>Reads the stored selection again (switching to the page, F5) – unless ticks were changed and not applied yet.</summary>
+    public void Refresh()
+    {
+        if (LoadKey() == _loadedFor && IsChanged)
+        {
+            ShowHints();
+            LoadSizes();
+            return;
+        }
+
+        Load();
+    }
+
+    /// <summary>What the tree shows: the account, its saved selection, the mode – when one of them changed, the tree is loaded again.</summary>
+    private static string LoadKey()
+    {
+        var account = AccountService.Current;
+        return $"{account.Key}|{string.Join(',', account.ExcludedFolderIds)}|{SyncService.IsFileProvider}|{SyncService.SampleForSnapshots is not null}";
+    }
+
+    /// <summary>The ticks differ from what is saved.</summary>
+    public bool IsChanged => !_tree.Excluded.SequenceEqual(AccountService.Current.ExcludedFolderIds.Order());
 
     private void Load()
     {
-        _loading = true;
+        var account = AccountService.Current;
+        _loadedFor = LoadKey();
+        ShowHints();
+        if (SyncService.IsFileProvider)
+        {
+            _tree.Clear();
+            _card.IsVisible = _applyButton.IsVisible = false;
+            _empty.IsVisible = false;
+            return;
+        }
+
+        _card.IsVisible = _applyButton.IsVisible = true;
+        if (!account.IsSignedIn || SyncService.FolderSource() is not { } source)
+        {
+            _tree.Clear();
+            _card.IsVisible = false;
+            _empty.Text = "Nach der Anmeldung stehen hier die Ordner deines Drives.";
+            _empty.IsVisible = true;
+            UpdateApply();
+            return;
+        }
+
+        _empty.IsVisible = false;
+        _tree.IsLocked = AccessPolicy.IsConfigurationLocked;
+        LoadSizes();
+        _ = _tree.LoadAsync(source, account.ExcludedFolderIds);
+        UpdateApply();
+    }
+
+    /// <summary>The sizes of the folders from the engine's mirror (read in the background: a big drive has many rows).</summary>
+    private async void LoadSizes()
+    {
+        if (SyncService.SampleForSnapshots is not null)
+        {
+            _tree.Sizes = SyncService.FolderSizes();
+            return;
+        }
+
         try
         {
-            var account = AccountService.Current;
-            var excluded = account.ExcludedFolderIds.ToHashSet();
-            if (SyncService.IsFileProvider)
+            _tree.Sizes = await Task.Run(SyncService.FolderSizes);
+        }
+        catch (Exception exception) when (exception is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException or InvalidOperationException)
+        {
+            Core.Infrastructure.Log.Info($"The sizes of the folders are not known: {exception.Message}");
+        }
+    }
+
+    private void ShowHints()
+    {
+        if (SyncService.IsFileProvider)
+        {
+            // macOS File Provider: Finder decides what lies on this Mac – there is nothing to tick here
+            _modeHint.Show("Im Finder entscheidest du selbst, was auf diesem Mac liegt: Rechtsklick › „Herunterladen“ hält eine Datei oder einen Ordner hier, " +
+                           "„Download entfernen“ gibt den Platz wieder frei. Alle Ordner bleiben im Finder sichtbar, ihre Dateien kommen beim Öffnen.", InfoSeverity.Info);
+        }
+        else if (SyncService.LocalMode.Mode == LocalMode.OnDemand)
+        {
+            _modeHint.Show("Dateien bei Bedarf sind an: ausgewählte Ordner stehen im Explorer, ihre Dateien werden erst beim Öffnen geladen. " +
+                           "Im Explorer hält „Immer auf diesem Gerät behalten“ einen Ordner hier, „Speicherplatz freigeben“ gibt ihn wieder frei.", InfoSeverity.Info);
+        }
+        else
+        {
+            _modeHint.Hide();
+        }
+    }
+
+    private void UpdateApply() =>
+        _applyButton.IsEnabled = AccountService.IsSignedIn && !AccessPolicy.IsConfigurationLocked && _card.IsVisible;
+
+    /// <summary>
+    /// Saves the minimal set of unticked folders. Folders that are newly unticked and hold files not uploaded yet: asked first – the engine keeps such files here
+    /// (it removes only unchanged copies), but they are no longer synced.
+    /// </summary>
+    private async Task ApplyAsync()
+    {
+        var excluded = _tree.Excluded;
+        var before = AccountService.Current.ExcludedFolderIds.ToHashSet();
+        var unsynced = SyncService.UnsyncedLocalFiles(excluded.Where(id => !before.Contains(id)));
+        if (unsynced.Count > 0)
+        {
+            var examples = string.Join(", ", unsynced.Take(3));
+            var more = unsynced.Count > 3 ? $" und {unsynced.Count - 3} weitere" : "";
+            var ask = $"{Texts.Count(unsynced.Count, "Datei ist", "Dateien sind")} in den abgewählten Ordnern noch nicht hochgeladen ({examples}{more}). Sie bleiben auf " +
+                      "diesem Computer, werden aber nicht mehr abgeglichen – auf dem Server fehlen sie. Lieber erst warten, bis MatDrive aktuell ist?";
+            if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Nicht hochgeladene Dateien", ask, "Trotzdem übernehmen"))
             {
-                // macOS File Provider: Finder decides what lies on this Mac – there is nothing to tick here
-                _modeHint.Show("Im Finder entscheidest du selbst, was auf diesem Mac liegt: Rechtsklick › „Herunterladen“ hält eine Datei oder einen Ordner hier, " +
-                               "„Download entfernen“ gibt den Platz wieder frei. Alle Ordner bleiben im Finder sichtbar, ihre Dateien kommen beim Öffnen.", InfoSeverity.Info);
-                _list = [];
-                _folders.Children.Clear();
-                _boxes.Clear();
-                _card.IsVisible = _applyButton.IsVisible = _allButton.IsVisible = false;
                 return;
             }
-
-            _card.IsVisible = _applyButton.IsVisible = _allButton.IsVisible = true;
-
-            if (SyncService.LocalMode.Mode == LocalMode.OnDemand)
-            {
-                _modeHint.Show("Dateien bei Bedarf sind an: ausgewählte Ordner stehen im Explorer, ihre Dateien werden erst beim Öffnen geladen. " +
-                               "Im Explorer hält „Immer auf diesem Gerät behalten“ einen Ordner hier, „Speicherplatz freigeben“ gibt ihn wieder frei.", InfoSeverity.Info);
-            }
-            else
-            {
-                _modeHint.Hide();
-            }
-            _list = SyncService.RemoteFolders();
-            _folders.Children.Clear();
-            _boxes.Clear();
-            foreach (var folder in _list)
-            {
-                var depth = SyncPath.Depth(folder.Path);
-                var box = new CheckBox
-                {
-                    Content = new IconLabel { Icon = "folder", Text = folder.Name },
-                    IsChecked = !excluded.Contains(folder.Id),
-                    Margin = new Thickness(depth * 22, 2, 0, 2),
-                };
-                Avalonia.Automation.AutomationProperties.SetName(box, folder.Path);
-                box.IsCheckedChanged += (_, _) =>
-                {
-                    if (!_loading)
-                    {
-                        UpdateEnabled();
-                    }
-                };
-                _boxes[folder.Id] = box;
-                _folders.Children.Add(box);
-            }
-
-            _empty.IsVisible = _list.Count == 0;
-            _empty.Text = account.IsSignedIn
-                ? "Noch keine Ordner auf dem Server – oder der erste Abgleich läuft noch."
-                : "Nach der Anmeldung stehen hier die Ordner deines Drives.";
-            var locked = AccessPolicy.IsConfigurationLocked;
-            _applyButton.IsEnabled = _allButton.IsEnabled = account.IsSignedIn && _list.Count > 0 && !locked;
-            UpdateEnabled();
         }
-        finally
-        {
-            _loading = false;
-        }
-    }
 
-    /// <summary>A folder below an unticked one is off too (and cannot be ticked on its own).</summary>
-    private void UpdateEnabled()
-    {
-        var byId = _list.ToDictionary(f => f.Id);
-        foreach (var folder in _list)
-        {
-            var parentOff = false;
-            for (var parent = folder.ParentId; parent is { } id && byId.TryGetValue(id, out var above); parent = above.ParentId)
-            {
-                if (_boxes[id].IsChecked != true)
-                {
-                    parentOff = true;
-                    break;
-                }
-            }
-
-            _boxes[folder.Id].IsEnabled = !parentOff && !AccessPolicy.IsConfigurationLocked;
-            _boxes[folder.Id].Opacity = parentOff ? 0.5 : 1;
-        }
-    }
-
-    /// <summary>Saves the unticked folders whose folder above is ticked (what lies below an unticked folder is excluded with it).</summary>
-    private void Apply()
-    {
         try
         {
-            var byId = _list.ToDictionary(f => f.Id);
-            var excluded = _list.Where(f => _boxes[f.Id].IsChecked != true && !IsBelowUnticked(f, byId))
-                .Select(f => f.Id).ToList();
             SettingsService.SetExcludedFolders(excluded);
+            _loadedFor = LoadKey();
             SyncService.Kick();
             _message.Show(excluded.Count == 0
                 ? "Alle Ordner liegen auf diesem Computer."
@@ -178,18 +199,5 @@ public sealed class SelectionPage : UserControl, IDrivePage
         {
             _message.Show(exception.Message, InfoSeverity.Error);
         }
-    }
-
-    private bool IsBelowUnticked(RemoteFolder folder, Dictionary<long, RemoteFolder> byId)
-    {
-        for (var parent = folder.ParentId; parent is { } id && byId.TryGetValue(id, out var above); parent = above.ParentId)
-        {
-            if (_boxes[id].IsChecked != true)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

@@ -249,6 +249,7 @@ public sealed class FileProviderTests
         AccountService.HandlerForTests = () => server;
         await AccountService.SignInWithAppPasswordAsync(FakeDriveServer.Url, FakeDriveServer.Email, FakeDriveServer.Password, "MacBook");
         FileProviderMode.ControlForTests = fake.Control;
+        SetupService.Complete(SetupService.DefaultPlan()); // with the File Provider the setup only explains Finder
         SyncService.FileProviderOptionsForTests = new FileProviderSessionOptions
         {
             WaitSeconds = 1,

@@ -207,7 +207,7 @@ public sealed class UiTests
 
         window.ShowSelection();
         Settle(window);
-        Assert.Empty(window.SelectionPage.Boxes);
+        Assert.Empty(window.SelectionPage.Tree.Rows);
         Assert.False(window.SelectionPage.ApplyButton.IsVisible);
         Assert.Contains(TextsOf(window.SelectionPage), text => text.Contains("Download entfernen", StringComparison.Ordinal));
         window.IsExiting = true;
@@ -216,28 +216,88 @@ public sealed class UiTests
     }
 
     [AvaloniaFact]
-    public void Unticking_a_folder_turns_off_what_lies_in_it_and_saves_only_the_folder()
+    public void Auswahl_shows_the_folder_tree_with_partial_ticks_and_saves_only_the_top_most_unticked_folders()
+    {
+        using var data = new TestData();
+        Sample(data); // "Fotos/Archiv 2019–2023" (7) is not on this computer
+        var window = Open();
+        window.ShowSelection();
+        Settle(window);
+        var tree = window.SelectionPage.Tree;
+        WaitFor(tree.Loading);
+        Settle(window);
+
+        // the top, Fotos partly ticked (its archive is excluded) with its size; the folders inside load when opened
+        Assert.Equal(["Fotos", "Projekte", "Rechnungen"], tree.Rows.Select(r => r.Path));
+        Assert.Equal(CheckState.Partial, tree.RowOf(3)!.State);
+        Assert.Null(tree.RowOf(3)!.Box.IsChecked);
+        Assert.Equal(CheckState.Checked, tree.RowOf(1)!.State);
+        Assert.NotNull(tree.RowOf(3)!.SizeText);
+        WaitFor(tree.ExpandAsync(3));
+        Assert.Equal(["Fotos", "Fotos/Archiv 2019–2023", "Fotos/Urlaub", "Projekte", "Rechnungen"], tree.Rows.Select(r => r.Path));
+        Assert.Equal(CheckState.Unchecked, tree.RowOf(7)!.State);
+
+        // a click on the partial Fotos ticks all of it, a second one unticks it (one exclusion, the archive inside); Projekte/Umbau 2026 off too
+        tree.RowOf(3)!.Box.PerformClick();
+        Assert.Equal(CheckState.Checked, tree.RowOf(7)!.State);
+        Assert.Empty(tree.Excluded);
+        tree.RowOf(3)!.Box.PerformClick();
+        Assert.Equal(CheckState.Unchecked, tree.RowOf(4)!.State);
+        WaitFor(tree.ExpandAsync(1));
+        tree.RowOf(2)!.Box.PerformClick();
+        Assert.Equal(CheckState.Partial, tree.RowOf(1)!.State);
+        Assert.True(window.SelectionPage.IsChanged);
+        Click(window.SelectionPage.ApplyButton);
+        Settle(window);
+        Assert.Equal([2L, 3L], AccountService.Current.ExcludedFolderIds);
+
+        // Fotos/Urlaub alone again: Fotos partial, the archive stays away
+        tree.RowOf(4)!.Box.PerformClick();
+        Assert.Equal([2L, 7L], tree.Excluded);
+        Assert.Equal(CheckState.Partial, tree.RowOf(3)!.State);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_folder_tree_answers_the_arrows_space_and_enter()
     {
         using var data = new TestData();
         Sample(data);
         SettingsService.SetExcludedFolders([]);
         var window = Open();
         window.ShowSelection();
+        var tree = window.SelectionPage.Tree;
+        WaitFor(tree.Loading);
         Settle(window);
-        var page = window.SelectionPage;
-        Assert.Equal(7, page.Boxes.Count);
-        page.Boxes[3].IsChecked = false; // Fotos
+        tree.FocusRow(3); // Fotos
         Settle(window);
-        Assert.False(page.Boxes[4].IsEnabled); // Fotos/Urlaub
-        Assert.False(page.Boxes[7].IsEnabled);
-        Assert.True(page.Boxes[1].IsEnabled);
-        page.Boxes[2].IsChecked = false; // Projekte/Umbau 2026
-        Click(page.ApplyButton);
-        Settle(window);
-        Assert.Equal([2L, 3L], AccountService.Current.ExcludedFolderIds);
+        window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None); // opens Fotos
+        Pump(() => tree.IsExpanded(3));
+        window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None); // to the first folder inside
+        Assert.Equal(7L, tree.Current);
+        window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+        Assert.Equal(4L, tree.Current); // Urlaub
+        window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        Assert.Equal(CheckState.Unchecked, tree.Selection.StateOf(4));
+        Assert.Equal(CheckState.Partial, tree.Selection.StateOf(3));
+        window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None); // to Fotos
+        Assert.Equal(3L, tree.Current);
+        window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None); // closes it
+        Assert.False(tree.IsExpanded(3));
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None); // opens it again
+        Pump(() => tree.IsExpanded(3));
+        window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None); // partial → everything in Fotos
+        Assert.Equal(CheckState.Checked, tree.Selection.StateOf(3));
+        Assert.Empty(tree.Excluded);
+        Click(tree.NoneButton);
+        Assert.Equal([1L, 3L, 5L], tree.Excluded);
+        Click(tree.AllButton);
+        Assert.Empty(tree.Excluded);
         window.IsExiting = true;
         window.Close();
     }
+
 
     [AvaloniaFact]
     public void The_activity_lists_what_happened_and_filters_the_errors()
@@ -266,7 +326,7 @@ public sealed class UiTests
 
         // Every picture is written – only the setup assistant is left out where it does not exist (macOS).
         Assert.Equal(Snapshot.FileNames.Order(), report.Written.Concat(report.Skipped.Select(skipped => skipped.File)).Order());
-        Assert.All(report.Skipped, skipped => Assert.StartsWith("setup-", skipped.File));
+        Assert.All(report.Skipped, skipped => Assert.True(skipped.File.StartsWith("setup-", StringComparison.Ordinal) || skipped.File.StartsWith("wizard-files-", StringComparison.Ordinal), skipped.File));
         if (OperatingSystem.IsWindows())
         {
             Assert.Empty(report.Skipped);
@@ -369,7 +429,7 @@ public sealed class UiTests
         {
             using var mark = Tray.TrayIcon.Mark(template);
             var pictures = new List<byte[]>();
-            foreach (var state in new[] { SyncState.UpToDate, SyncState.Syncing, SyncState.Paused, SyncState.Offline, SyncState.Error, SyncState.SignedOut })
+            foreach (var state in new[] { SyncState.UpToDate, SyncState.Syncing, SyncState.Paused, SyncState.Offline, SyncState.Error, SyncState.SignedOut, SyncState.SetupRequired })
             {
                 pictures.Add(Png(Tray.TrayIcons.Draw(mark, state, template)));
             }
@@ -437,7 +497,7 @@ public sealed class UiTests
         Assert.Equal(listed.Order(), present.Order());
     }
 
-    private static void Sample(TestData data)
+    internal static void Sample(TestData data)
     {
         SampleData.SignIn(Path.Combine(data.Folder, "MatDrive"));
         SyncService.SampleForSnapshots = SampleData.View();
@@ -453,10 +513,37 @@ public sealed class UiTests
         }
     }
 
-    private static void Click(Button button) => button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+    internal static void Click(Button button) => button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+    /// <summary>Waits for a task of the UI thread while the dispatcher keeps running.</summary>
+    internal static void WaitFor(Task task, int seconds = 20)
+    {
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        while (!task.IsCompleted)
+        {
+            Assert.True(DateTime.UtcNow < until, "the task did not end in time");
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(5);
+        }
+
+        Dispatcher.UIThread.RunJobs();
+        task.GetAwaiter().GetResult();
+    }
+
+    /// <summary>Runs the dispatcher until <paramref name="condition"/> is true.</summary>
+    internal static void Pump(Func<bool> condition, int seconds = 20)
+    {
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < until, "the condition did not come true in time");
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(5);
+        }
+    }
 
     /// <summary>The texts shown in a control, in their order.</summary>
-    private static List<string> TextsOf(Visual root) =>
+    internal static List<string> TextsOf(Visual root) =>
         new[] { root }.Concat(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(root)).OfType<TextBlock>()
             .Where(text => text.IsEffectivelyVisible && text.Text is { Length: > 0 })
             .Select(text => text.Text!)
@@ -477,7 +564,7 @@ public sealed class UiTests
 
     private static RawInputModifiers CommandModifier => OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
 
-    private static MainWindow Open(double width = 1080, double height = 740)
+    internal static MainWindow Open(double width = 1080, double height = 740)
     {
         SettingsService.Remember(settings => settings with { WindowWidth = width, WindowHeight = height });
         var window = new MainWindow { Width = width, Height = height };
@@ -488,7 +575,7 @@ public sealed class UiTests
         return window;
     }
 
-    private static void Settle(Window window, bool waitLonger = false)
+    internal static void Settle(Window window, bool waitLonger = false)
     {
         for (var round = 0; round < (waitLonger ? 30 : 8); round++)
         {
@@ -501,7 +588,7 @@ public sealed class UiTests
         window.UpdateLayout();
     }
 
-    private static void Save(Window window, string name)
+    internal static void Save(Window window, string name)
     {
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         var frame = window.CaptureRenderedFrame();

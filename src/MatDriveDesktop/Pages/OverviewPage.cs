@@ -29,6 +29,7 @@ public sealed class OverviewPage : UserControl, IDrivePage
     private readonly TextBlock _massDeleteText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Border _signIn = new Border { IsVisible = false, Margin = new Thickness(0, 0, 0, 14) }.Themed("MatCard");
     private readonly Border _finder = new Border { IsVisible = false, Margin = new Thickness(0, 0, 0, 14) }.Themed("MatCard");
+    private readonly Border _setup = new Border { IsVisible = false, Margin = new Thickness(0, 0, 0, 14) }.Themed("MatCard");
     private readonly StackPanel _transfers = new() { Spacing = 8 };
     private readonly StackPanel _recent = new() { Spacing = 6 };
     private readonly TextBlock _transfersTitle = new TextBlock { Text = "Gerade unterwegs", Margin = new Thickness(0, 18, 0, 8) }.Themed("MatText.SectionTitle");
@@ -46,6 +47,7 @@ public sealed class OverviewPage : UserControl, IDrivePage
         BuildMassDelete();
         BuildSignIn();
         BuildFinder();
+        BuildSetup();
         _openFolderButton.Click += (_, _) => OpenFolder();
         _browserButton.Click += (_, _) => Ui.OpenExternal(AccountService.WebAddress(AccountService.Current));
         _syncButton.Click += (_, _) => SyncService.Kick();
@@ -67,7 +69,7 @@ public sealed class OverviewPage : UserControl, IDrivePage
             Margin = new Thickness(0, 16, 0, 0),
             Children =
             {
-                _message, _signIn, _finder, _massDelete, tiles, _transfersTitle, _transfers, _recentTitle, _recent,
+                _message, _signIn, _setup, _finder, _massDelete, tiles, _transfersTitle, _transfers, _recentTitle, _recent,
                 new ActionBar { Margin = new Thickness(0, 22, 0, 0), Children = { _openFolderButton, _browserButton, _syncButton, _pauseButton } },
             },
         };
@@ -106,6 +108,9 @@ public sealed class OverviewPage : UserControl, IDrivePage
 
     public Border SignInCard => _signIn;
 
+    /// <summary>Signed in, the setup not done: "Einrichtung fortsetzen".</summary>
+    public Border SetupCard => _setup;
+
     /// <summary>macOS: the File Provider is switched off – how to turn it on.</summary>
     public Border FinderCard => _finder;
 
@@ -125,10 +130,12 @@ public sealed class OverviewPage : UserControl, IDrivePage
     {
         var account = AccountService.Current;
         var status = SyncService.Status;
-        var paused = SyncService.IsPaused && account.IsSignedIn;
+        var setupRequired = SetupService.IsRequired(account);
+        var paused = SyncService.IsPaused && account.IsSignedIn && !setupRequired;
         var state = paused ? SyncState.Paused : status.State;
         _signIn.IsVisible = !account.IsSignedIn || account.IsExpired;
         _finder.IsVisible = account.IsSignedIn && SyncService.FinderNeedsEnabling;
+        _setup.IsVisible = setupRequired;
 
         _stateTile.Value = Texts.StateWord(state);
         _stateTile.SetDetail(paused ? SyncService.PausedMessage() : StateDetail(status), Texts.StateIcon(state), Texts.StateToken(state));
@@ -143,7 +150,7 @@ public sealed class OverviewPage : UserControl, IDrivePage
         else
         {
             _spaceTile.Value = "–";
-            _spaceTile.Detail = account.IsSignedIn ? "Wird abgefragt …" : "Nicht angemeldet";
+            _spaceTile.Detail = setupRequired ? "Nach der Einrichtung" : account.IsSignedIn ? "Wird abgefragt …" : "Nicht angemeldet";
             _spaceBar.IsVisible = false;
         }
 
@@ -175,7 +182,8 @@ public sealed class OverviewPage : UserControl, IDrivePage
         ShowTransfers(status);
         ShowRecent();
         _openFolderButton.IsEnabled = Directory.Exists(folder);
-        _browserButton.IsEnabled = _syncButton.IsEnabled = _pauseButton.IsEnabled = account.IsSignedIn;
+        _browserButton.IsEnabled = account.IsSignedIn;
+        _syncButton.IsEnabled = _pauseButton.IsEnabled = account.IsSignedIn && !setupRequired;
         if (_pauseButton.Content is IconLabel label)
         {
             label.Icon = paused ? "play" : "pause";
@@ -262,6 +270,27 @@ public sealed class OverviewPage : UserControl, IDrivePage
                            "Drive als Ordner auf diesem Computer und bleibt auf allen Geräten gleich.",
                 },
                 new ActionBar { Children = { signIn } },
+            },
+        };
+    }
+
+    private void BuildSetup()
+    {
+        var resume = PageLayout.Primary("settings", "Einrichtung fortsetzen");
+        resume.Click += (_, _) => Setup.SetupCoordinator.Show(Ui.WindowOf(this));
+        _setup.Child = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                Heading("alert", SetupService.NotCompletedMessage),
+                new TextBlock
+                {
+                    TextWrapping = TextWrapping.Wrap,
+                    Text = "Du bist angemeldet, aber MatDrive gleicht noch nichts ab: lege fest, wo dein MatDrive-Ordner liegt und welche Ordner auf diesem Computer " +
+                           "liegen sollen. Danach startet der Abgleich.",
+                },
+                new ActionBar { Children = { resume } },
             },
         };
     }

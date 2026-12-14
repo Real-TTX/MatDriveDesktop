@@ -104,12 +104,31 @@ public partial class App : Application
     /// <summary>Installed by MatLauncher: its sign-in at MatCloud goes along (in the background; a cloud that does not answer changes nothing).</summary>
     private async Task ConnectFromLauncherAsync()
     {
-        if (await Task.Run(() => AccountService.ConnectFromLauncherAsync()) is { } account)
+        if (await Task.Run(() => AccountService.ConnectFromLauncherAsync()) is not { } account)
         {
-            await SyncService.RestartAsync();
-            Ui.Post(() => _trayIcon?.ShowNotification("Mit der MatCloud verbunden",
-                $"MatDrive gleicht jetzt deinen Drive mit {SyncService.Folder} ab (Konto {account}, angemeldet von MatLauncher)."));
+            return;
         }
+
+        if (SetupService.IsRequiredNow)
+        {
+            // a new account: the setup first (in front of the window when it is open, else a notification leads there)
+            Ui.Post(() =>
+            {
+                if (IsMainWindowShown)
+                {
+                    ShowSetup();
+                }
+                else
+                {
+                    _trayIcon?.ShowNotification("Mit der MatCloud verbunden", $"Angemeldet als {account} (von MatLauncher). Richte jetzt ein, was abgeglichen wird.",
+                        navigate: _ => ShowSetup());
+                }
+            });
+            return;
+        }
+
+        await SyncService.RestartAsync();
+        Ui.Post(() => _trayIcon?.ShowNotification("Mit der MatCloud verbunden", $"MatDrive gleicht jetzt deinen Drive mit {SyncService.Folder} ab (Konto {account}, angemeldet von MatLauncher)."));
     }
 
     private void Start(string[] args)
@@ -144,6 +163,11 @@ public partial class App : Application
             if (!AccountService.IsSignedIn)
             {
                 _mainWindow.ShowSettings(Pages.SettingsPage.AccountTab);
+            }
+            else if (SetupService.IsRequiredNow)
+            {
+                // signed in, but the setup was closed before it was done: it goes on (nothing is synced until then)
+                Dispatcher.UIThread.Post(() => ShowSetup(), DispatcherPriority.Background);
             }
         }
 
@@ -237,6 +261,18 @@ public partial class App : Application
     /// <summary>A notification of MatDrive (a click opens the window).</summary>
     public void Notify(string title, string text, bool isWarning = false, Action<MainWindow>? navigate = null) =>
         _trayIcon?.ShowNotification(title, text, isWarning, navigate);
+
+    /// <summary>The setup ("Einrichtung fortsetzen"): in front of the main window, which opens for it.</summary>
+    public void ShowSetup()
+    {
+        if (_isExiting)
+        {
+            return;
+        }
+
+        _mainWindow?.ShowFromTray();
+        Setup.SetupCoordinator.Show(_mainWindow);
+    }
 
     /// <summary>Opens the main window (tray, second start, Dock) and optionally navigates.</summary>
     public void ShowMainWindow(Action<MainWindow>? navigate = null)

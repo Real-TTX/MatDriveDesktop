@@ -18,6 +18,7 @@ internal static class Texts
         SyncState.Paused => "Pausiert",
         SyncState.Offline => "Offline",
         SyncState.Error => "Fehler",
+        SyncState.SetupRequired => "Nicht eingerichtet",
         _ => "Nicht angemeldet",
     };
 
@@ -29,6 +30,7 @@ internal static class Texts
         SyncState.Paused => "pause",
         SyncState.Offline => "cloud",
         SyncState.Error => "alert",
+        SyncState.SetupRequired => "settings",
         _ => "user",
     };
 
@@ -37,7 +39,7 @@ internal static class Texts
     {
         SyncState.UpToDate => "Mat.Success",
         SyncState.Syncing or SyncState.Starting => "Mat.AccentText",
-        SyncState.Paused or SyncState.Offline => "Mat.Warning",
+        SyncState.Paused or SyncState.Offline or SyncState.SetupRequired => "Mat.Warning",
         SyncState.Error => "Mat.Danger",
         _ => "Mat.TextMuted",
     };
