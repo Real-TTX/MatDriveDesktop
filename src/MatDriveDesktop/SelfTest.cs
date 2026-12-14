@@ -72,7 +72,7 @@ internal static class SelfTest
                   {"id":13,"removed":false,"item":{"id":13,"parentId":12,"kind":"File","name":"Plan.pdf","size":3,"etag":"\"77\"","sha256":"ab","createdAt":"2026-12-14T10:00:00Z","modifiedAt":"2026-12-14T10:00:00Z"}},
                   {"id":14,"removed":true,"item":null}]}
                 """;
-            var page = JsonSerializer.Deserialize<DriveChangesPage>(json, DriveClient.Json);
+            var page = JsonSerializer.Deserialize<DriveChangePage>(json, DriveClient.Json);
             Ensure(page is { Cursor: "4711", Changes.Count: 3 } && page.Changes[0].Item!.Kind == DriveItemKind.Folder && page.Changes[1].Item!.ETag == "\"77\"", "feed not read");
             var body = JsonSerializer.Serialize(new DriveUploadRequest(10, 12, "a.txt"), DriveClient.Json);
             Ensure(body.Contains("\"onConflict\":\"Fail\"", StringComparison.Ordinal), "enum not written by name");

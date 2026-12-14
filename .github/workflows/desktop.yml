@@ -12,7 +12,9 @@ name: desktop
 #   every build      : workflow artifact "MatDrive-<version>" (all packages + update manifest)
 #   main (push or manual run) : rolling release "release-channel" (OTA feed of release builds) + versioned release "v<version>"
 #   dev  (push or manual run) : rolling pre-release "nightly-channel" (OTA feed of nightly builds)
-# The server is MatCloud (its own repository); src/MatDriveDesktop.Core/MatCloud is the copy of its contract.
+# The servers are MatCloud and MatDrive (their own repositories); src/MatDriveDesktop.Core/MatCloud is the copy of MatCloud's contract.
+# The macOS job builds the UNSIGNED fallback (plain ~/MatDrive folder); the signed build with the File Provider comes from mac-mini
+# (scripts/release-macos.sh) and is uploaded to the same releases.
 
 on:
   push:
@@ -109,7 +111,7 @@ jobs:
       - name: Build
         run: dotnet build tests/MatDriveDesktop.Tests/MatDriveDesktop.Tests.csproj -c Release --no-restore ${{ needs.version.outputs.props }}
 
-      # Business layer and sources against answers in memory, sync against an in-memory cloud and the UI rendered headless.
+      # The sync engine against an in-memory /api/v1/drive (two computers, real folders in the temp folder), the accounts and the UI rendered headless.
 
       - name: Test
         run: dotnet test tests/MatDriveDesktop.Tests/MatDriveDesktop.Tests.csproj -c Release --no-build --logger GitHubActions
@@ -119,9 +121,9 @@ jobs:
       - name: Publish (win-x64, self-contained single file)
         run: dotnet publish src/MatDriveDesktop/MatDriveDesktop.csproj -c Release -r win-x64 -o publish ${{ needs.version.outputs.props }}
 
-      # The published program is trimmed: it checks itself (SelfTest.cs) – JSON, SQLite, the key of the installation and the cryptography,
-      # a whole handshake over TCP, the input hooks (installed and removed), the token store, shortcuts (COM) and every window – before
-      # anybody downloads it.
+      # The published program is trimmed: it checks itself (SelfTest.cs) – JSON of the settings, the manifest and the drive API, SQLite (the state
+      # database), the local side of the sync (scan, SHA-256, a download through a part file), the token store, shortcuts (COM) and every window –
+      # before anybody downloads it.
       - name: Self test of the published program
         shell: pwsh
         timeout-minutes: 5
@@ -170,7 +172,7 @@ jobs:
       - name: Build
         run: dotnet build tests/MatDriveDesktop.Tests/MatDriveDesktop.Tests.csproj -c Release --no-restore ${{ needs.version.outputs.props }}
 
-      # The same tests as on Windows, here with the macOS defaults (Keychain, LaunchAgent, diskutil answers of the tests).
+      # The same tests as on Windows, here with the macOS defaults (case-insensitive APFS, Keychain and LaunchAgent replaced by the tests).
       - name: Test
         run: dotnet test tests/MatDriveDesktop.Tests/MatDriveDesktop.Tests.csproj -c Release --no-build --logger GitHubActions
         env:

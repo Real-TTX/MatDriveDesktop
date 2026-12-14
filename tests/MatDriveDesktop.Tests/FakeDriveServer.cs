@@ -243,7 +243,7 @@ internal sealed class FakeDriveServer : HttpMessageHandler
             return Error(HttpStatusCode.Unauthorized, "Bitte anmelden.");
         }
 
-        if (path == DriveRoutes.ChangesWait)
+        if (path == DriveContract.ChangesWait)
         {
             return await WaitAsync(query["cursor"], int.Parse(query["timeout"] ?? "55", CultureInfo.InvariantCulture), cancellationToken);
         }
@@ -304,7 +304,7 @@ internal sealed class FakeDriveServer : HttpMessageHandler
         var cursor = long.TryParse(cursorText, out var parsed) ? parsed : 0;
         if (cursor > 0 && cursor < _resetBelow - 1)
         {
-            return Json(new DriveChangesPage(_sequence.ToString(CultureInfo.InvariantCulture), false, true, []));
+            return Json(new DriveChangePage(DriveContract.StartCursor, false, true, []));
         }
 
         var fromStart = cursor == 0;
@@ -312,7 +312,7 @@ internal sealed class FakeDriveServer : HttpMessageHandler
         var page = changed.Take(limit).ToList();
         var next = page.Count > 0 ? page[^1].Change : Math.Max(cursor, fromStart ? _sequence : cursor);
         var changes = page.Select(n => n.Trashed ? new DriveChange(n.Id, true, null) : new DriveChange(n.Id, false, ToItem(n))).ToList();
-        return Json(new DriveChangesPage(next.ToString(CultureInfo.InvariantCulture), changed.Count > page.Count, false, changes));
+        return Json(new DriveChangePage(next.ToString(CultureInfo.InvariantCulture), changed.Count > page.Count, false, changes));
     }
 
     private async Task<HttpResponseMessage> WaitAsync(string? cursorText, int timeout, CancellationToken ct)

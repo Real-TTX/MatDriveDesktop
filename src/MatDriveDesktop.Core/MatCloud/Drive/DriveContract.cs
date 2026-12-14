@@ -1,4 +1,6 @@
-// MatCloud.Contract 1.32.0 – a copy from MatCloud, do not edit here
+// MatCloud.Contract 1.33.0 – a copy from MatCloud, do not edit here
+using System.Text.Json.Serialization;
+
 namespace MatCloud.Contract.Drive;
 
 /// <summary>
@@ -102,6 +104,22 @@ public static class DriveContract
     /// <summary>POST, when every byte arrived → 201 (new file) or 200 (new version) <see cref="DriveItem"/>; 409 / 412 <see cref="DriveConflict"/> as for a single request.</summary>
     public static string UploadFinish(Guid id) => $"{Upload(id)}/finish";
 
+    /// <summary>
+    /// GET ?cursor=&amp;limit= (1 … <see cref="MaxChangeLimit"/>, default <see cref="DefaultChangeLimit"/>): what changed in the account's own Drive since the
+    /// cursor → <see cref="DriveChangePage"/> (since contract 1.33.0, MatDrive.Module 1.4.0; a sync client such as MatDrive Desktop). No cursor or
+    /// <see cref="StartCursor"/>: the live tree (no trash). Then every change in the order of its number, each item at most once per page in its latest state;
+    /// <see cref="DriveChange.Removed"/>: into the trash, deleted for good, moved out of the Drive. The cursor is an opaque string: keep it as it is
+    /// (<c>"4711"</c>, also <c>"4711:4720"</c> while the newest changes are younger than a few seconds – they come again until they settled). Changes come by
+    /// number, not parents first. <see cref="DriveChangePage.Reset"/>: list from <see cref="StartCursor"/> again and remove what is no longer there.
+    /// </summary>
+    public const string Changes = Root + "/changes";
+
+    /// <summary>
+    /// GET ?cursor=&amp;timeout= (seconds, 0 … <see cref="MaxWaitSeconds"/>, default <see cref="DefaultWaitSeconds"/>): waits until there is a change beyond the
+    /// cursor → <see cref="DriveChangesWait"/> (<c>changed: false</c> after the timeout). A sync client keeps one such request open all the time.
+    /// </summary>
+    public const string ChangesWait = Changes + "/wait";
+
     /// <summary>The longest name of an item (characters).</summary>
     public const int MaxNameLength = 255;
 
@@ -125,6 +143,21 @@ public static class DriveContract
 
     /// <summary>The value of If-Match that overwrites whatever is there ("Überschreiben").</summary>
     public const string AnyVersion = "*";
+
+    /// <summary>The changes of one page of <see cref="Changes"/> when the app names no limit.</summary>
+    public const int DefaultChangeLimit = 500;
+
+    /// <summary>The most changes one page of <see cref="Changes"/> carries.</summary>
+    public const int MaxChangeLimit = 1000;
+
+    /// <summary>The seconds <see cref="ChangesWait"/> waits when the app names no timeout.</summary>
+    public const int DefaultWaitSeconds = 55;
+
+    /// <summary>The longest wait of <see cref="ChangesWait"/> (seconds).</summary>
+    public const int MaxWaitSeconds = 90;
+
+    /// <summary>The cursor of <see cref="Changes"/> that starts from the beginning (the live tree).</summary>
+    public const string StartCursor = "0";
 }
 
 public enum DriveItemKind
@@ -246,3 +279,19 @@ public sealed record DriveQuota(long UsedBytes, long? QuotaBytes, long TrashByte
 /// is the file as it is now, with its ETag). An <see cref="ApiError"/> with the item.
 /// </summary>
 public sealed record DriveConflict(string Message, string? Field, DriveItem? Current);
+
+/// <summary>
+/// One change of <see cref="DriveContract.Changes"/>: the item as it is now (<see cref="Removed"/> false), or gone from the account's Drive (true: in the trash,
+/// deleted for good, moved out; <see cref="Item"/> null, written as <c>null</c>). Apply it idempotently: the same id, ETag and SHA-256 = nothing to do.
+/// </summary>
+public sealed record DriveChange(long Id, bool Removed, [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] DriveItem? Item);
+
+/// <summary>
+/// One page of <see cref="DriveContract.Changes"/>: keep <see cref="Cursor"/> for the next call and call again at once while <see cref="HasMore"/>.
+/// <see cref="Reset"/>: the cursor is too old or unknown – <see cref="Cursor"/> is <c>"0"</c>, <see cref="Changes"/> empty; list from the start and remove what
+/// is not seen again.
+/// </summary>
+public sealed record DriveChangePage(string Cursor, bool HasMore, bool Reset, IReadOnlyList<DriveChange> Changes);
+
+/// <summary>The answer of <see cref="DriveContract.ChangesWait"/>: whether there is something to fetch with <see cref="Cursor"/> (the cursor the app sent).</summary>
+public sealed record DriveChangesWait(bool Changed, string Cursor);

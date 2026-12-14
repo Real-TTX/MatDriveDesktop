@@ -74,12 +74,12 @@ public sealed class DriveClient : IDisposable
     public Task<DriveQuota> GetQuotaAsync(CancellationToken ct) => GetAsync<DriveQuota>(DriveContract.Quota, ct);
 
     /// <summary>A page of the feed from <paramref name="cursor"/> (null: everything from the start). 404: the server has no feed (<see cref="DriveApiException.IsNotFound"/>).</summary>
-    public Task<DriveChangesPage> GetChangesAsync(string? cursor, int limit, CancellationToken ct)
-        => GetAsync<DriveChangesPage>(DriveRoutes.Changes + Query(("cursor", cursor), ("limit", Number(limit))), ct);
+    public Task<DriveChangePage> GetChangesAsync(string? cursor, int limit, CancellationToken ct)
+        => GetAsync<DriveChangePage>(DriveContract.Changes + Query(("cursor", cursor), ("limit", Number(limit))), ct);
 
     /// <summary>Waits until a change beyond <paramref name="cursor"/> exists, at most <paramref name="timeoutSeconds"/>.</summary>
     public Task<DriveChangesWait> WaitForChangesAsync(string? cursor, int timeoutSeconds, CancellationToken ct)
-        => SendAsync<DriveChangesWait>(HttpMethod.Get, DriveRoutes.ChangesWait + Query(("cursor", cursor), ("timeout", Number(timeoutSeconds))), null, null,
+        => SendAsync<DriveChangesWait>(HttpMethod.Get, DriveContract.ChangesWait + Query(("cursor", cursor), ("timeout", Number(timeoutSeconds))), null, null,
             TimeSpan.FromSeconds(timeoutSeconds + 30), ct);
 
     // ---- changes of items ----

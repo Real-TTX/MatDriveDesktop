@@ -1,4 +1,4 @@
-// MatCloud.Contract 1.32.0 – a copy from MatCloud, do not edit here
+// MatCloud.Contract 1.33.0 – a copy from MatCloud, do not edit here
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -51,6 +51,20 @@ public sealed partial class MatCloudClient
         => SendAsync<DriveItemPage>(HttpMethod.Get, DriveContract.TrashList + Query(("offset", Number(offset)), ("limit", Number(limit))), null, RequestTimeout, ct);
 
     public Task<DriveQuota> GetDriveQuotaAsync(CancellationToken ct) => SendAsync<DriveQuota>(HttpMethod.Get, DriveContract.Quota, null, RequestTimeout, ct);
+
+    // ---- the Drive: the feed of changes (contract 1.33.0) ----
+
+    /// <summary>One page of the changes since <paramref name="cursor"/> (null or "0": the live tree); call again with its cursor while it has more.</summary>
+    public Task<DriveChangePage> GetDriveChangesAsync(string? cursor, CancellationToken ct, int limit = DriveContract.DefaultChangeLimit)
+        => SendAsync<DriveChangePage>(HttpMethod.Get, DriveContract.Changes + Query(("cursor", cursor), ("limit", Number(limit))), null, RequestTimeout, ct);
+
+    /// <summary>Waits until there is a change beyond <paramref name="cursor"/> (at most <paramref name="timeoutSeconds"/>, then <c>Changed</c> false).</summary>
+    public Task<DriveChangesWait> WaitForDriveChangesAsync(string? cursor, CancellationToken ct, int timeoutSeconds = DriveContract.DefaultWaitSeconds)
+    {
+        var seconds = Math.Clamp(timeoutSeconds, 0, DriveContract.MaxWaitSeconds);
+        return SendAsync<DriveChangesWait>(HttpMethod.Get, DriveContract.ChangesWait + Query(("cursor", cursor), ("timeout", Number(seconds))), null,
+            TimeSpan.FromSeconds(seconds) + RequestTimeout, ct);
+    }
 
     // ---- the Drive: changes of items ----
 

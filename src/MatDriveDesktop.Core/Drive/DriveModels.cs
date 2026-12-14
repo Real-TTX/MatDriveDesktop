@@ -3,19 +3,12 @@ using MatCloud.Contract.Drive;
 
 namespace MatDriveDesktop.Core.Drive;
 
-// The parts of /api/v1/drive that MatCloud's contract 1.32.0 does not have yet (docs/DESIGN.md "Server additions"): the change feed, the wait for changes, the sign-in
-// in the browser of a standalone MatDrive and its info. The items, uploads and the quota are the contract's (MatCloud/Drive/DriveContract.cs). When contract 1.33.0
-// brings the feed, the two feed records move to the contract's (CLAUDE.md "The MatCloud contract").
+// The parts of /api/v1/drive that only a standalone MatDrive has (docs/DESIGN.md "Server additions"): the sign-in in the browser and the info. Everything else –
+// the items, uploads, the quota and (since contract 1.33.0) the feed of changes and its wait – is MatCloud's contract (MatCloud/Drive/DriveContract.cs).
 
-/// <summary>The routes of the feed, the wait and the standalone sign-in (the rest: <see cref="DriveContract"/>).</summary>
+/// <summary>The routes of the standalone sign-in and the limits the client uses (the rest: <see cref="DriveContract"/>).</summary>
 public static class DriveRoutes
 {
-    /// <summary>GET ?cursor=&amp;limit= → <see cref="DriveChangesPage"/>; 404 on a server without the feed.</summary>
-    public const string Changes = DriveContract.Root + "/changes";
-
-    /// <summary>GET ?cursor=&amp;timeout= → <see cref="DriveChangesWait"/>.</summary>
-    public const string ChangesWait = DriveContract.Root + "/changes/wait";
-
     /// <summary>POST <see cref="DriveDeviceStartRequest"/> → <see cref="DriveDeviceStart"/> (a standalone MatDrive).</summary>
     public const string DeviceStart = DriveContract.Root + "/device/start";
 
@@ -26,13 +19,13 @@ public static class DriveRoutes
     public const string Info = DriveContract.Root + "/info";
 
     /// <summary>The longest wait a server allows (seconds).</summary>
-    public const int MaxWaitSeconds = 90;
+    public const int MaxWaitSeconds = DriveContract.MaxWaitSeconds;
 
     /// <summary>The wait the client asks for.</summary>
-    public const int WaitSeconds = 55;
+    public const int WaitSeconds = DriveContract.DefaultWaitSeconds;
 
     /// <summary>The largest page of the feed.</summary>
-    public const int MaxChangesPage = 1000;
+    public const int MaxChangesPage = DriveContract.MaxChangeLimit;
 
     /// <summary>The app of the client (header <c>X-App</c>, the device sign-in).</summary>
     public const string App = "matdrive";
@@ -41,15 +34,6 @@ public static class DriveRoutes
 
     public const string AppHeader = "X-App";
 }
-
-/// <summary>One change of the feed: the node's current state, or <see cref="Removed"/> (trashed, deleted, moved out of the drive, no longer visible).</summary>
-public sealed record DriveChange(long Id, bool Removed, DriveItem? Item);
-
-/// <summary>A page of the feed. <see cref="Reset"/>: the cursor is too old – list from 0 again and remove what is no longer seen.</summary>
-public sealed record DriveChangesPage(string Cursor, bool HasMore, bool Reset, IReadOnlyList<DriveChange> Changes);
-
-/// <summary>The answer of the wait: a change beyond the cursor exists (or the time ran out).</summary>
-public sealed record DriveChangesWait(bool Changed, string? Cursor);
 
 public sealed record DriveDeviceStartRequest(string App, string DeviceName);
 

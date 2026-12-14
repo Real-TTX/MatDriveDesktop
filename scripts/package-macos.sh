@@ -6,9 +6,9 @@
 #
 # Runs on macOS (iconutil, codesign, ditto, hdiutil). The app has a window and a menu bar icon; whether it shows in the Dock is not
 # in Info.plist: "Anwendung ins Tray minimieren" decides at run time (TrayBehavior).
-# Without an Apple Developer ID the app is signed ad hoc (needed on Apple Silicon); Gatekeeper then asks once
-# (right click > Öffnen, or System Settings > Privacy & Security). Reading and typing mouse and keyboard needs the permission
-# "Bedienungshilfen" (Accessibility), which the person grants once; the usage descriptions say why it talks to the local network.
+# This is the UNSIGNED FALLBACK of CI: signed ad hoc (needed on Apple Silicon; Gatekeeper asks once – right click > Öffnen), without the File
+# Provider extension, so it syncs the plain folder ~/MatDrive with the engine of Windows' full-sync mode. The signed and notarized release with the
+# File Provider (macos/, MatDriveFileProvider.appex, matdrive-fpctl) is built on mac-mini by scripts/release-macos.sh (docs/DESIGN.md "macOS: File Provider").
 set -eu
 
 publish="$1"
@@ -72,9 +72,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleDevelopmentRegion</key>
   <string>de</string>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>MatDrive verbindet sich mit deinen anderen Computern im Netzwerk, damit Maus und Tastatur zu ihnen gleiten.</string>
-  <key>NSAppleEventsUsageDescription</key>
-  <string>MatDrive tippt die Eingaben deiner anderen Computer auf diesem Mac.</string>
+  <string>MatDrive gleicht deinen Ordner mit deinem MatDrive oder deiner MatCloud ab – auch mit einem Server in deinem Netzwerk.</string>
   <key>NSAppTransportSecurity</key>
   <dict>
     <key>NSAllowsLocalNetworking</key>
