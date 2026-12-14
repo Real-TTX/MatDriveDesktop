@@ -1,0 +1,144 @@
+# MatDrive Desktop – design
+
+A Dropbox-like desktop client for **MatDrive**: a folder on the computer that is always the same as the person's drive, a tray / menu bar icon,
+started with the sign-in in the background. Windows and macOS. Decided by the owner on 14.12.2026 ("alles auf einmal und live").
+
+## Names (Matthix.Apps `docs/NAMING.md`)
+
+| What | Value |
+| --- | --- |
+| Product name everywhere in the UI | **MatDrive** ("MatDrive Desktop" only under Info) |
+| Repository | `Real-TTX/MatDriveDesktop` (public, like the other desktop clients) |
+| Executable / setup | `MatDrive.exe`, `MatDriveSetup.exe`; macOS `MatDrive.app` |
+| Namespaces | `MatDriveDesktop`, `MatDriveDesktop.Core` (never `MatDrive.*`: that is the server) |
+| Bundle id | `info.schmoldt.matdrive.desktop`; File Provider extension `info.schmoldt.matdrive.desktop.fileprovider` |
+| Launcher id / MatCloud app | `matdrive` / `drive` (the app `drive` of MatCloud's contract; its device tokens reach `/api/v1/drive`) |
+| Update manifest | `matdrive-update.json` in the GitHub release `release-channel` |
+| Data folder | Windows `%LOCALAPPDATA%\MatDrive`, macOS `~/Library/Application Support/MatDrive` |
+| Default sync folder | `%USERPROFILE%\MatDrive`, `~/MatDrive` (macOS with File Provider: `~/Library/CloudStorage/MatDrive-<account>`, managed by the system) |
+| Accent | `#8e24aa` (MatDrive's violet), logo = MatDrive's (`MatDrive/docs/logo`) |
+
+## Servers
+
+The client speaks one API, `/api/v1/drive` (MatCloud's `DriveContract` = MatDrive's `AppApi`), to two kinds of server:
+
+1. **MatCloud** (`https://matcloud.info`, also any self-hosted MatCloud): MatCloud's device sign-in in the browser (`/api/v1/devices/link` + `/poll`, as every
+   Thix/Mat desktop app does – `MatCloudClient`), app `drive`. The Drive module there is MatDrive (`MatDrive.CloudModule`).
+2. **A standalone MatDrive** (`https://drive.example.com`): sign-in in the browser too (new, below): MatDrive hands the device an **app password** named
+   "MatDrive · <computer>"; the client then calls the API with HTTP Basic (address + app password) and `X-Device-Name` / `X-App: matdrive`.
+
+What is synced: **My Drive** of the person (what `/api/v1/drive/items` lists from the top). Shared drives are not in the API yet (later).
+
+## Server additions (MatDrive repo, `MatDrive.Web/Api`, so both hosts get them; MatCloud contract **1.33.0** mirrors them in `DriveContract`)
+
+### Change feed
+
+`GET /api/v1/drive/changes?cursor=<string>&limit=<1..1000, default 500>` →
+
+```json
+{ "cursor": "4711", "hasMore": false, "reset": false,
+  "changes": [ { "id": 12, "removed": false, "item": { …AppItem / DriveItem… } },
+               { "id": 13, "removed": true,  "item": null } ] }
+```
+
+- Every node of the person's drive carries a change number (a database sequence, set on every insert and update of the node – a trigger, so bulk updates and
+  WebDAV count too). A change = the node's current state, ordered by number. The same node appears at most once per page (its latest state).
+- `cursor` absent or `0`: everything from the start = a full listing of the live tree (trashed and deleted nodes are left out when starting from 0).
+- `removed: true` = trashed, deleted forever, moved out of the person's drive, or no longer visible. Deleting forever leaves a **tombstone** (node id, drive,
+  number, date) kept 90 days; a cursor older than the oldest tombstone horizon answers `reset: true` with a fresh cursor: the client lists from `0` again and
+  removes what it no longer sees.
+- Transactions commit out of order: the returned `cursor` never passes a change younger than a few seconds (those are delivered and delivered again next
+  time); the client applies changes idempotently (same id + ETag = nothing to do).
+- Items carry `parentId` (null = the top of My Drive), `kind` (`folder`/`file`), `name`, `size`, `etag`, `sha256`, `modifiedAt`, `modifiedBy`.
+
+### Waiting for changes
+
+`GET /api/v1/drive/changes/wait?cursor=<string>&timeout=<seconds, max 90, default 55>` → `{ "changed": true, "cursor": "4711" }` as soon as a change beyond the
+cursor exists, else `{ "changed": false, … }` after the timeout. The server checks the drive's highest change number (an index on drive + number) every ~2 s
+(and at once when this process saved a node of that drive). The client keeps one such request open all the time (the "push"); a proxy that cuts it is fine.
+
+### Browser sign-in for a standalone MatDrive
+
+- `POST /api/v1/drive/device/start` `{ "app": "matdrive", "deviceName": "PC-TERMINAL" }` → `{ "deviceCode", "userCode", "verificationUrl", "interval", "expiresIn" }`
+  (`verificationUrl` = `<public url>/Account/Apps/Link?code=<userCode>`, 10 minutes).
+- The person signs in there (cookie, MatIdentity works) and confirms "MatDrive auf PC-TERMINAL verbinden"; MatDrive creates the app password
+  "MatDrive · PC-TERMINAL" (replacing an older one of the same name).
+- `POST /api/v1/drive/device/poll` `{ "deviceCode" }` → 202 `{ "status": "pending" }` / 200 `{ "status": "done", "email", "name", "appPassword" }` (once) / 410 expired
+  / 403 refused.
+- `GET /api/v1/drive/info` (anonymous) → `{ "product": "MatDrive", "version", "deviceSignIn": true }` – lets the client tell a MatDrive from a MatCloud
+  (a MatCloud answers `/api/v1/info` with its own shape; the client tries MatCloud first).
+
+## Client architecture
+
+Avalonia 11.3 + **MatDesktop** (DESK, TRAY, SETUP rules of MatDesign), scaffolding (setup, updates, autostart, tray, self test, snapshots, CI) copied from
+ThixGlide. Two projects + tests: `src/MatDriveDesktop.Core` (no UI), `src/MatDriveDesktop` (Avalonia), `tests/MatDriveDesktop.Tests`.
+
+### Tray-first
+
+- Installed by the MatLauncher like every app; the installer option **"Beim Anmelden starten" is on by default** and starts `MatDrive --autostart` = hidden in
+  the tray / menu bar. The first start after the setup opens the window once (sign-in), later starts stay in the tray.
+- Tray icon states: aktuell (check), synchronisiert (arrows, animated), pausiert, offline, Fehler, nicht angemeldet. Tray menu: MatDrive-Ordner öffnen,
+  Im Browser öffnen, the last 5 changes, Pause 30 min / 2 h / bis morgen / Fortsetzen, Einstellungen …, Beenden.
+- Window pages: Übersicht (state, space used/total, account, folder), Aktivität (list of transfers and changes, errors), Auswahl (selective sync: tick folders;
+  on Windows on-demand also "Immer auf diesem Gerät"), Einstellungen (Konto/Server, Ordner, Dateien bei Bedarf, Bandbreite, Autostart, Updates, Info).
+
+### Sync engine (`Core/Sync`)
+
+- **State database** (SQLite, `<data>/sync-<accountId>.db`): per item `Id`, `ParentId`, `Name`, `Kind`, `RemoteETag`, `RemoteSha256`, `RemoteModified`, `Size`,
+  `LocalPath` (relative), `LocalMtime`, `LocalSize`, `LocalSha256` (when hashed), `State` (synced, placeholder, conflict, error), plus the feed `Cursor`.
+  The last synced state of both sides = the **base** of the three-way comparison.
+- **Remote side**: initial listing via the feed from `0`; then the wait request → `changes` → remote events. Fallback without the feed (older server): a
+  recursive listing every 5 minutes, compared with the base.
+- **Local side**: a file system watcher (debounced 1–2 s, a file is synced only when its size/mtime stood still and it can be opened for reading) plus a full
+  scan at start and every 30 minutes (watchers miss events).
+- **Reconcile** per item against the base: remote only changed → download (to `.matdrive-part`, then atomic replace; mtime = remote modifiedAt); local only
+  changed → upload (`If-Match: <base etag>`; ≤ 64 MB PUT, larger in 8 MB pieces through `uploads`, resumable); both changed → if the bytes are equal (sha256)
+  nothing, else a **conflict copy** `Name (Konflikt von <Computer> <yyyy-MM-dd HHmm>).ext` that is uploaded too, the remote version wins the original name.
+  Renames/moves by id on the remote side and by matching (same size + sha256 of a just-vanished path) on the local side; folder moves move the subtree.
+  Deletes: local delete → trash on the server; remote removed → local file into the system trash (Windows recycle bin / macOS Trash), never a hard delete.
+  A **mass-delete guard**: more than 50 deletions (or more than 25 % of the files) in one pass → pause and ask in the window/notification.
+- Ignored: `desktop.ini`, `Thumbs.db`, `.DS_Store`, `~$*`, `*.tmp`, `.~lock.*`, `*.matdrive-part`, the state folder `.matdrive` (none in the sync folder:
+  state lives in the data folder). Names the server or the local file system refuses (`<>:"/\|?*`, trailing dot/space on Windows, too long) → an error in
+  Aktivität, the item is skipped, never renamed silently.
+- Parallelism: 4 transfers at once, small files first; a bandwidth limit (up/down) in the settings; 507 (space full) pauses uploads with a message;
+  401 → "Anmeldung abgelaufen" (state: nicht angemeldet), the token is removed only after a confirmed 401 on a fresh request.
+- One account at a time (v1); signing out asks whether the local folder stays (default: stays, just disconnected).
+
+### Windows: files on demand (Cloud Files API)
+
+- Default on Windows: the sync folder is a **cloud sync root** (`CfRegisterSyncRoot` / `StorageProviderSyncRootManager`, display name "MatDrive", MatDrive's icon,
+  the folder in the Explorer navigation pane, recycle-bin and "Freigeben"-aware): remote items become **placeholders** (`CfCreatePlaceholders`), hydrated on
+  open (`FETCH_DATA` callback streams `/content` with ranges), Explorer's "Immer auf diesem Gerät behalten" / "Speicherplatz freigeben" = pin states, the status
+  column/overlays come from the platform (in sync / cloud only / syncing).
+- The engine is the same: a placeholder is an item whose content is not local (`State = placeholder`); "upload" triggers on a local change of a hydrated file;
+  remote changes update placeholders (`CfUpdatePlaceholder`, dehydrated again when the file was not pinned and not open) or download pinned ones.
+- Fallback "Alle Dateien herunterladen" (setting) = the root pinned; when the platform refuses (old Windows, FAT/exFAT, network drive) → plain full sync
+  with overlay-less files and a note in the settings.
+- Context menu entries (Explorer, `IExplorerCommand` via the sync root's registration or the classic shell verbs): "Link kopieren", "Im Browser öffnen",
+  "Versionen …" (opens the browser on the item).
+
+### macOS: File Provider
+
+- A **File Provider extension** (`NSFileProviderReplicatedExtension`, Swift, `macos/FileProvider/`, built with Xcode on `mac-mini`) inside
+  `MatDrive.app/Contents/PlugIns/MatDriveFileProvider.appex`, plus a tiny signed helper `MatDrive.app/Contents/MacOS/matdrive-fpctl` (Swift CLI with the
+  same app group) that the .NET app calls to add/remove the domain (`NSFileProviderManager.add/remove`), signal the working set
+  (`signalEnumerator(for: .workingSet)`) and read the domain's URL.
+- The extension speaks the same HTTP API itself (Swift): `enumerateItems` = `items?parentId=`; working-set changes = the feed with the **sync anchor = cursor**;
+  `fetchContents` = `/content`; `createItem`/`modifyItem`/`deleteItem` = `files`/`folders`/`content` with If-Match/`rename`/`move`/`trash`. Conflicts:
+  412 → keep both (`… (Konflikt …)` as on Windows).
+- Credentials: the .NET app writes `account.json` (`server`, `kind` = matcloud/matdrive, `token` or `email`+`appPassword`, `deviceName`) into the app group
+  container `~/Library/Group Containers/<TEAM_ID>.info.schmoldt.matdrive/` (mode 0600); the extension reads it. The .NET app keeps the wait request open and
+  calls `matdrive-fpctl signal` on a change, so Finder updates within seconds.
+- Needs a real signature: Developer ID (cloud-managed via the App Store Connect API key on `mac-mini`, team "Matthias Schmoldt"), sandboxed extension, app group
+  `<TEAM_ID>.info.schmoldt.matdrive`, notarized + stapled. The macOS release is therefore built and signed on `mac-mini` (`scripts/release-macos.sh`) and
+  uploaded to the same GitHub release as the CI's Windows setup. An ad-hoc signed build (CI artefact, local tests) falls back to the plain synced folder
+  `~/MatDrive` with the engine of Windows' full-sync mode.
+
+## Releases and the launcher
+
+- CI (`.github/workflows/desktop.yml`, from ThixGlide): Windows setup + tests on every push to dev/main, releases `release-channel` (main) / `nightly-channel`
+  (dev) and `v<version>`; the macOS job builds the unsigned fallback (and the tests).
+- MatLauncher: catalog entry `matdrive` (`shortName` `drive`, repository `Real-TTX/MatDriveDesktop`, manifest above, `cloud: true`, icon
+  `src/MatLauncher/Assets/apps/matdrive.png`), autostart default on through the app's installer options.
+- Matthix.Apps: variant `{ "platform": "desktop", "repo": "MatDriveDesktop", "target": "MatDriveDesktop", "about": "MatDrive Desktop", "launcherId": "matdrive",
+  "bundleId": "info.schmoldt.matdrive.desktop", "cloudApp": "drive" }` + `data/inventory/MatDriveDesktop.json`.
