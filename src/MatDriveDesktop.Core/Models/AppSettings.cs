@@ -9,10 +9,23 @@ public enum ThemeChoice
     Dark = 2,
 }
 
+/// <summary>How dense the file list of "Dateien" is (Einstellungen › Allgemein › Dichte).</summary>
+public enum ListDensity
+{
+    /// <summary>"Kompakt" (the default): flat rows of about 32 px with hairlines between them, like the Explorer and the Finder.</summary>
+    Compact = 0,
+
+    /// <summary>"Normal": every row a card with a gap (the look of the other lists).</summary>
+    Normal = 1,
+}
+
 /// <summary>The settings of this computer (settings.json). Only <see cref="Business.SettingsService"/> (and the account part <see cref="Business.AccountService"/>) writes them.</summary>
 public sealed record AppSettings
 {
     public ThemeChoice Theme { get; init; } = ThemeChoice.System;
+
+    /// <summary>The density of the file list of "Dateien" (Aktivität and the dialogs keep their cards).</summary>
+    public ListDensity FileListDensity { get; init; } = ListDensity.Compact;
 
     // ---- Sync -------------------------------------------------------------------------------------------------------
 

@@ -40,7 +40,10 @@ Menüleiste und gleicht im Hintergrund ab, wie Dropbox oder OneDrive.
   Strg/⌘+X und Strg/⌘+V), Stern, Herunterladen (auch per Ziehen in den Explorer, den Finder oder auf den Schreibtisch), Im Ordner zeigen, Im Browser öffnen,
   In den Papierkorb (Entf) – über die Knöpfe und mit der rechten Maustaste. Die Liste ist flüssig auch mit Tausenden Dateien: ein schon gesehener Ordner steht
   sofort da und wird im Hintergrund aufgefrischt, Unterordner werden vorab geladen, Zurück/Vor (Alt+←/→, Maustasten) behält die Stelle, Buchstaben springen zum
-  Namen, die Spaltenköpfe sortieren. In „nur in der App“ ist sie die Startseite.
+  Namen, die Spaltenköpfe sortieren (auch Rechtsklick › „Sortieren nach“). Eine Raste des Mausrads rollt drei Zeilen wie im Explorer (oder so viele, wie Windows
+  eingestellt hat), das Touchpad fein. Die Zeilen stehen **kompakt** wie im Explorer – Einstellungen › Allgemein › **Dichte** „Normal“ zeigt sie als Karten.
+  Meldungen („… verschoben. Rückgängig“) erscheinen unten über der Liste und verschwinden nach ein paar Sekunden – die Zeilen bleiben, wo sie sind.
+  In „nur in der App“ ist sie die Startseite.
 - **Freigeben:** ein **Link** für jeden, der ihn hat – mit Passwort, bis zu einem Tag, mit „Hochladen erlauben“ (Ordner) oder ohne Download, mit einer Notiz –,
   ändern, kopieren, löschen; oder an **Personen** mit Konto auf dem Server, als **Leser** oder **Bearbeiter** (MatCloud: E-Mail-Adresse oder Benutzername).
   **Link kopieren** legt beim ersten Mal einen einfachen Link an und kopiert ihn.

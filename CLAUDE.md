@@ -121,7 +121,12 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
   Versionen …, Mehr (Herunterladen, Umbenennen, Verschieben – `Dialogs/FolderPickerDialog` –, Stern, Im Ordner zeigen, Im Browser öffnen = `webUrl`), In den
   Papierkorb; trash: Wiederherstellen, Endgültig löschen; the right-click menu (`MenuEntries`), keys Enter/F2/Entf/Strg+C/Rücktaste. **Smooth** (docs/DESIGN.md
   "A smooth explorer"): the list is `Controls/FileList` (virtualized `ListBox` + `VirtualizingStackPanel`, recycled `FileRowView`s, no pager; `FileRow` per item id,
-  `SetRows` updates in place; sortable headers; the thin loading line; drop highlight/pill; rename in place) – `DataTable` stays for Aktivität and the dialogs;
+  `SetRows` updates in place; sortable headers – no sort in the toolbar, "Sortieren nach" in the right-click menu; the thin loading line; drop highlight/pill; rename in place;
+  `Density` Kompakt (default, flat 32 px rows with hairlines, `CompactRowTheme` on MatCardRow's states) | Normal (the cards) from `AppSettings.FileListDensity`
+  = Einstellungen › Allgemein › Dichte; the wheel: a notch = `WheelSettings.ScrollLines()` rows (SPI_GETWHEELSCROLLLINES, else 3) gliding on animation frames,
+  a fraction (touchpad) at once in proportion) – `DataTable` stays for Aktivität and the dialogs; messages: results float in `Controls/Snackbar` over the foot
+  of the list (8 s, Rückgängig, never moving the rows), errors in the `InfoBar` (`FilesPage.Notify`); the toolbar `ListToolbar(oneLine: true)` (the search gives
+  way, the count never cut);
   `Business/FolderCache` (stale-while-revalidate per account, `FolderView` with the "Hier" states, invalidated by `FilesService`'s actions and
   `SyncService.ActivityAdded`, cleared at sign-out), `FilesService.LoadFolderAsync`/`CachedFolder`/`PrefetchAsync` (subfolders' first page), `FileListRules`
   (sort, type-ahead, `DropProblem`, `NavigationHistory`); back/forward (Alt+←/→, XButton1/2), Strg+A, Strg+X/V (cut/paste; files of the system's clipboard →
@@ -197,7 +202,9 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
   rules, back/forward), `FileListUiTests` (5,001 rows: realized containers ≤ 60, the first paint timed, a refresh in place keeping selection and offset, back /
   forward by Alt+←/→, XButton1 and Rücktaste keeping the place; a folder seen before shown at once and updated in place; type-ahead and the headers; files dropped
   onto a folder row, a crumb, the list – with a folder, a name conflict, the strip and Abbrechen; rows dragged onto a folder row / crumb – moved, Rückgängig,
-  copied with Strg/⌥, a folder onto itself refused; cut/paste and a paste of the system's files),
+  copied with Strg/⌥, a folder onto itself refused; cut/paste and a paste of the system's files; a wheel notch = the system's rows (3) gliding, a touchpad
+  step at once; compact rows 32 px flat / Normal the cards, the selection and drop target in the accent's tokens; a message floating over the list without moving
+  it and fading; the toolbar on one line at 880 and 760 px with the count whole; "Sortieren nach" in the right-click menu),
   `AppFilesTests` (open into the cache and again from it, a range resume, an edit up with If-Match, 412 → conflict copy that the file follows, deleted there →
   up again, offline, the cache limit, a stray file, sign-out into the trash, a new file with a free name), `IntegrationTests` (→ Nur in der App kept / trashed,
   back to a folder merged, Explorer ↔ Normaler Ordner, the policy, the setup with Nur in der App, another folder from scratch), `IntegrationUiTests` (the
@@ -256,7 +263,7 @@ src/MatDriveDesktop.Core       (no UI) models, business layer (static classes), 
                                (IFolderSource, ServerFolderSource, ListFolderSource), FolderSizes, FilesOnDemand (+ LocalModeText), FileProviderMode + FileProviderSession (macOS), SettingsService, SecretService, SampleData, AccessPolicy (LockConfiguration,
                                DisableCloud, DisableUpdates), AutostartService, InstallService, InstallerOptions, UpdateService, MacAppBundle
   Infrastructure/              CloudClient (MatCloud sign-in), SettingsStore, TokenStore (DPAPI / Keychain), AppPaths, AppInfo, AppClock, Log, ProblemReports, ProcessRunner
-  Platform/                    SystemRecycleBin, FileSystemActions (+ Reveal), WindowActivation, Windows/ShellLink, Windows/ShellMenu (+ IClassesRegistry,
+  Platform/                    SystemRecycleBin, FileSystemActions (+ Reveal), WindowActivation, WheelSettings, Windows/ShellLink, Windows/ShellMenu (+ IClassesRegistry,
                                CurrentUserClasses), Windows/CloudFiles (CldApi interop,
                                CloudSyncRoot registration), Mac/ObjC, Mac/MacTrash, Mac/FileProviderControl (matdrive-fpctl)
 src/MatDriveDesktop            (Avalonia app, MatDrive.exe)
@@ -267,7 +274,7 @@ src/MatDriveDesktop            (Avalonia app, MatDrive.exe)
                                FilesPage (Dateien: the server's drive, actions, drag & drop in/inside/out, right-click menu, + UploadStrip), ActivityPage (DataTable,
                                filter), SelectionPage (the folder tree), SettingsPage (Konto | Einbindung | Bandbreite | Allgemein | Updates | Erweitert), AboutPage (Info)
   Tray/                        TrayIcon (MatTray, the menu), TrayIcons (the pictures of the states)
-  Controls/ Dialogs/ Setup/    from ThixGlide: PageLayout, DataTable (Aktivität, dialogs), FileList (+ FileRow, FileRowView: the virtualized list of Dateien), ListToolbar, InfoBar, StatTile, TilePanel, ActionBar, IconLabel, FormErrors; ConfirmDialog,
+  Controls/ Dialogs/ Setup/    from ThixGlide: PageLayout, DataTable (Aktivität, dialogs), FileList (+ FileRow, FileRowView: the virtualized list of Dateien), ListToolbar, InfoBar, Snackbar, StatTile, TilePanel, ActionBar, IconLabel, FormErrors; ConfirmDialog,
                                ProblemReportDialog; MatDriveSetup (the Windows installer). Own: FolderTree (+ FolderTreeRow, TriStateCheckBox), ShareDialog (+ LinkRow,
                                PersonRow), VersionsDialog, FolderPickerDialog, InputDialog,
                                SyncSetupWindow (the setup after the sign-in) and SetupCoordinator (one at a time)

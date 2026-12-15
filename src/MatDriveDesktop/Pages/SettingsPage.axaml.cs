@@ -52,6 +52,7 @@ public partial class SettingsPage : UserControl, IDrivePage
         TrayRow.Description = TrayBehavior.Description;
         TraySwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { MinimizeToTray = TraySwitch.IsChecked == true }));
         ThemeChoice.SelectionChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { Theme = (ThemeChoice)Math.Max(0, ThemeChoice.SelectedIndex) }));
+        DensityChoice.SelectionChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { FileListDensity = (ListDensity)Math.Max(0, DensityChoice.SelectedIndex) }));
         NotifySwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { NotifyOnChanges = NotifySwitch.IsChecked == true }));
         UploadLimitBox.ValueChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { UploadLimitKilobytes = (int)(UploadLimitBox.Value ?? 0) }));
         DownloadLimitBox.ValueChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { DownloadLimitKilobytes = (int)(DownloadLimitBox.Value ?? 0) }));
@@ -127,10 +128,11 @@ public partial class SettingsPage : UserControl, IDrivePage
             AutostartSwitch.IsEnabled = AutostartService.IsSupported && !locked;
             TraySwitch.IsChecked = settings.MinimizeToTray;
             ThemeChoice.SelectedIndex = (int)settings.Theme;
+            DensityChoice.SelectedIndex = (int)settings.FileListDensity;
             NotifySwitch.IsChecked = settings.NotifyOnChanges;
             UploadLimitBox.Value = settings.UploadLimitKilobytes;
             DownloadLimitBox.Value = settings.DownloadLimitKilobytes;
-            foreach (var control in new Control[] { TraySwitch, ThemeChoice, NotifySwitch, UploadLimitBox, DownloadLimitBox, ChangeFolderButton })
+            foreach (var control in new Control[] { TraySwitch, ThemeChoice, DensityChoice, NotifySwitch, UploadLimitBox, DownloadLimitBox, ChangeFolderButton })
             {
                 control.IsEnabled = !locked;
             }

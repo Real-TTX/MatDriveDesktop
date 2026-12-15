@@ -9,18 +9,37 @@ namespace MatDriveDesktop.Controls;
 /// <summary>
 /// The toolbar above every list (UI rule: always above it): the search, a filter and the sort order – and room for a page's own switches
 /// (<see cref="AddExtra"/>). <see cref="Changed"/> tells the page to show the list again. Several on one page work: nothing is static.
+/// <para>
+/// <c>oneLine</c> ("Dateien"): everything stays on one line – the search gives way (down to <see cref="SearchMinWidth"/>) before anything wraps; else the parts wrap
+/// onto a second line when the page is narrow.
+/// </para>
 /// </summary>
 public sealed class ListToolbar : WrapPanel
 {
+    /// <summary>The search at its widest.</summary>
+    public const double SearchWidth = 260;
+
+    /// <summary>The narrowest the search gets on one line.</summary>
+    public const double SearchMinWidth = 140;
+
     private readonly TextBox _search;
     private readonly ComboBox? _filter;
     private readonly ComboBox? _sort;
+    private readonly bool _oneLine;
 
-    public ListToolbar(string searchWatermark, IReadOnlyList<string>? filters = null, IReadOnlyList<string>? sorts = null)
+    public ListToolbar(string searchWatermark, IReadOnlyList<string>? filters = null, IReadOnlyList<string>? sorts = null, bool oneLine = false)
     {
+        _oneLine = oneLine;
         Orientation = Orientation.Horizontal;
         Margin = new Thickness(0, 0, 0, 12);
-        _search = new TextBox { Width = 260, Watermark = searchWatermark, Theme = Ui.Theme("MatSearchBox") };
+        _search = new TextBox { Width = SearchWidth, Watermark = searchWatermark, Theme = Ui.Theme("MatSearchBox") };
+        if (oneLine)
+        {
+            _search.Width = double.NaN;
+            _search.MinWidth = SearchMinWidth;
+            _search.MaxWidth = SearchWidth;
+        }
+
         AutomationProperties.SetName(_search, searchWatermark);
         _search.TextChanged += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
         Add(_search);
@@ -94,6 +113,54 @@ public sealed class ListToolbar : WrapPanel
 
     /// <summary>Raises <see cref="Changed"/> (a page's extra switch changed).</summary>
     public void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (!_oneLine)
+        {
+            return base.MeasureOverride(availableSize);
+        }
+
+        // the others at their size, the search takes what is left (between its least and its most)
+        double others = 0, height = 0;
+        foreach (var child in Children.Where(c => c.IsVisible && !ReferenceEquals(c, _search)))
+        {
+            child.Measure(new Size(double.PositiveInfinity, availableSize.Height));
+            others += child.DesiredSize.Width;
+            height = Math.Max(height, child.DesiredSize.Height);
+        }
+
+        _search.Measure(new Size(SearchSlot(availableSize.Width, others), availableSize.Height));
+        height = Math.Max(height, _search.DesiredSize.Height);
+        return new Size(_search.DesiredSize.Width + others, height);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (!_oneLine)
+        {
+            return base.ArrangeOverride(finalSize);
+        }
+
+        var others = Children.Where(c => c.IsVisible && !ReferenceEquals(c, _search)).Sum(c => c.DesiredSize.Width);
+        var x = 0.0;
+        foreach (var child in Children.Where(c => c.IsVisible))
+        {
+            var width = ReferenceEquals(child, _search) ? SearchSlot(finalSize.Width, others) : child.DesiredSize.Width;
+            child.Arrange(new Rect(x, 0, width, finalSize.Height));
+            x += width;
+        }
+
+        return finalSize;
+    }
+
+    /// <summary>The room of the search with its margin on one line.</summary>
+    private double SearchSlot(double available, double others)
+    {
+        var margin = _search.Margin.Left + _search.Margin.Right;
+        var room = double.IsInfinity(available) ? SearchWidth : available - others - margin;
+        return Math.Clamp(room, SearchMinWidth, SearchWidth) + margin;
+    }
 
     private void Add(Control control)
     {

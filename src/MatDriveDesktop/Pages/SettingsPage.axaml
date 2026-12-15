@@ -184,6 +184,12 @@
                   <ComboBoxItem Content="Dunkel" />
                 </ComboBox>
               </mat:MatSettingRow>
+              <mat:MatSettingRow Title="Dichte" Description="Wie dicht die Dateien unter „Dateien“ stehen: kompakt wie im Explorer und im Finder, oder normal als Karten.">
+                <ComboBox x:Name="DensityChoice" MinWidth="170" AutomationProperties.Name="Dichte">
+                  <ComboBoxItem Content="Kompakt" />
+                  <ComboBoxItem Content="Normal" />
+                </ComboBox>
+              </mat:MatSettingRow>
               <mat:MatSettingRow Title="Benachrichtigen, wenn Dateien ankommen" BorderThickness="0" Description="Eine Mitteilung, wenn auf einem anderen Gerät geänderte Dateien hier ankommen. Probleme meldet MatDrive immer.">
                 <ToggleSwitch x:Name="NotifySwitch" OnContent="" OffContent="" AutomationProperties.Name="Benachrichtigen, wenn Dateien ankommen" />
               </mat:MatSettingRow>

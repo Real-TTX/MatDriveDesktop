@@ -25,7 +25,8 @@ namespace MatDriveDesktop.Pages;
 /// <para>
 /// Smooth: the list is virtualized (<see cref="FileList"/>), a folder seen before shows at once from <see cref="FolderCache"/> and is fetched again in the background
 /// (in place: selection, focus and scroll position stay; a thin line under the header while it loads), the subfolders of the folder shown are prefetched, back and
-/// forward keep the scroll position of each folder, typing letters jumps to a name, the headers sort.
+/// forward keep the scroll position of each folder, typing letters jumps to a name, the headers sort (the toolbar is search, view and count on one line). Results
+/// of actions float in a <see cref="Controls.Snackbar"/> over the foot of the list (the rows never move under the pointer); only errors stand above it.
 /// </para>
 /// <para>
 /// Drag &amp; drop: files and folders of the computer dropped onto the list go into the folder shown, onto a folder row or a crumb of the path into that folder (the
@@ -49,14 +50,17 @@ public sealed class FilesPage : UserControl, IDrivePage
     public static readonly DataFormat<string> RowsFormat = DataFormat.CreateStringApplicationFormat("matdrive-rows");
 
     private static readonly string[] Views = ["Meine Ablage", "Zuletzt", "Mit Stern", "Papierkorb"];
-    private static readonly string[] Sorts = ["Nach Name", "Zuletzt geändert", "Nach Größe"];
+
+    /// <summary>The order by the headers (and the right-click menu's "Sortieren nach"); the toolbar has no sort of its own.</summary>
+    private static readonly (string Text, FileSortColumn Column)[] SortColumns = [("Name", FileSortColumn.Name), ("Geändert", FileSortColumn.Modified), ("Größe", FileSortColumn.Size)];
 
     /// <summary>The rows being dragged out of a page of this app (an internal drop reads them; null when no drag is on).</summary>
     private static IReadOnlyList<DriveItem>? _draggedItems;
 
-    private readonly ListToolbar _toolbar = new("Ganzen Drive durchsuchen", Views, Sorts);
+    private readonly ListToolbar _toolbar = new("Ganzen Drive durchsuchen", Views, oneLine: true);
     private readonly StackPanel _crumbs = new() { Orientation = Orientation.Horizontal, Spacing = 2, MinHeight = 30, VerticalAlignment = VerticalAlignment.Center };
     private readonly InfoBar _message = new();
+    private readonly Snackbar _snackbar = new();
     private readonly FileList _list = new("Dateien");
     private readonly UploadStrip _upload = new();
     private readonly TextBlock _count = new();
@@ -74,7 +78,6 @@ public sealed class FilesPage : UserControl, IDrivePage
     private IReadOnlyList<DriveCrumb> _path = [];
     private FileSort _sort = FileSort.ByName;
     private bool _userSorted;
-    private bool _syncingSort;
     private int _loads;
     private int _shownView = -1;
     private long? _shownFolder = -1;
@@ -164,7 +167,7 @@ public sealed class FilesPage : UserControl, IDrivePage
 
         _list.SelectionChanged += (_, _) => UpdateActions();
         _list.RowActivated += (_, _) => Run(OpenSelectedAsync);
-        _list.HeaderClicked += (_, column) => SortBy(_sort.Click(column), byHeader: true);
+        _list.HeaderClicked += (_, column) => SortBy(_sort.Click(column));
         _list.RenameEnded += (_, end) => Run(() => FinishRenameAsync(end.Row, end.Text, end.Save));
         _list.List.ContextRequested += OnContextRequested;
         _list.List.AddHandler(PointerPressedEvent, OnRowPressed, RoutingStrategies.Tunnel);
@@ -174,6 +177,16 @@ public sealed class FilesPage : UserControl, IDrivePage
         tableHost.Children.Add(_upload);
         Grid.SetRow(_list, 1);
         tableHost.Children.Add(_list);
+        Grid.SetRow(_snackbar, 1); // over the foot of the list: a message never moves the rows
+        tableHost.Children.Add(_snackbar);
+        _list.Density = SettingsService.Get().FileListDensity;
+        EventHandler<AppSettings> densityChanged = (_, settings) => Dispatcher.UIThread.Post(() => _list.Density = settings.FileListDensity);
+        AttachedToVisualTree += (_, _) =>
+        {
+            _list.Density = SettingsService.Get().FileListDensity;
+            SettingsService.Changed += densityChanged;
+        };
+        DetachedFromVisualTree += (_, _) => SettingsService.Changed -= densityChanged;
 
         var actions = new ActionBar { Children = { OpenButton, RestoreButton, UploadButton, NewFolderButton, ShareButton, CopyLinkButton, VersionsButton, MoreButton, TrashButton, DeleteForeverButton } };
         var top = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,*,Auto"), ColumnSpacing = 2 };
@@ -214,7 +227,14 @@ public sealed class FilesPage : UserControl, IDrivePage
     /// <summary>The list (virtualized, rows by id).</summary>
     public FileList Table => _list;
 
+    /// <summary>Errors (above the list; the only messages that move it).</summary>
     public InfoBar Message => _message;
+
+    /// <summary>The results of actions ("… verschoben. Rückgängig"), floating over the foot of the list and fading after 8 s.</summary>
+    public Snackbar Snackbar => _snackbar;
+
+    /// <summary>"3 Ordner, 1.500 Dateien" at the right of the toolbar.</summary>
+    public TextBlock CountLabel => _count;
 
     /// <summary>The strip of a running upload (file n of m, bytes, Abbrechen).</summary>
     public UploadStrip UploadProgress => _upload;
@@ -372,7 +392,7 @@ public sealed class FilesPage : UserControl, IDrivePage
             _list.EmptyText = AccountService.IsSignedIn
                 ? "Erst die Einrichtung abschließen – dann stehen hier die Dateien deines Drives."
                 : "Nach der Anmeldung stehen hier die Dateien deines Drives: öffnen, hochladen, teilen, alte Versionen.";
-            _message.Hide();
+            HideMessages();
             ShowCrumbs(view, search);
             UpdateActions();
             return;
@@ -467,7 +487,7 @@ public sealed class FilesPage : UserControl, IDrivePage
                 _list.EmptyText = "";
             }
 
-            _message.Show(exception.Message, InfoSeverity.Error);
+            Notify(exception.Message, InfoSeverity.Error);
         }
         finally
         {
@@ -579,18 +599,11 @@ public sealed class FilesPage : UserControl, IDrivePage
     private FileSort EffectiveSort =>
         !_userSorted && _sort == FileSort.ByName && _toolbar.FilterIndex is RecentView or TrashView && _toolbar.SearchText.Length == 0 ? _sort with { ServerOrder = true } : _sort;
 
-    private void SortBy(FileSort sort, bool byHeader)
+    /// <summary>The order chosen by a header or the right-click menu (from then on also in Zuletzt and Papierkorb instead of the server's).</summary>
+    private void SortBy(FileSort sort)
     {
         _sort = sort;
-        _userSorted |= byHeader;
-        _syncingSort = true;
-        _toolbar.SortIndex = sort.Column switch
-        {
-            FileSortColumn.Modified => 1,
-            FileSortColumn.Size => 2,
-            _ => 0,
-        };
-        _syncingSort = false;
+        _userSorted = true;
         ShowRows();
     }
 
@@ -635,19 +648,30 @@ public sealed class FilesPage : UserControl, IDrivePage
             _lastSearch = search;
             _searchDelay.Stop();
             _searchDelay.Start();
+        }
+    }
+
+    /// <summary>
+    /// A message of the page: an error stands above the list (it stays until the next action or place); everything else – results, hints – floats over the foot
+    /// of the list (<see cref="Snackbar"/>), so the rows never move under the pointer.
+    /// </summary>
+    private void Notify(string text, InfoSeverity severity, string? actionText = null, Action? action = null)
+    {
+        if (severity == InfoSeverity.Error)
+        {
+            _snackbar.Hide();
+            _message.Show(text, severity, actionText, action);
             return;
         }
 
-        if (!_syncingSort)
-        {
-            // the sort of the toolbar: its column with its usual direction
-            SortBy(FileSort.Default(_toolbar.SortIndex switch
-            {
-                1 => FileSortColumn.Modified,
-                2 => FileSortColumn.Size,
-                _ => FileSortColumn.Name,
-            }), byHeader: _toolbar.SortIndex != 0);
-        }
+        _message.Hide();
+        _snackbar.Show(text, severity, actionText, action);
+    }
+
+    private void HideMessages()
+    {
+        _message.Hide();
+        _snackbar.Hide();
     }
 
     private int _lastView;
@@ -785,14 +809,52 @@ public sealed class FilesPage : UserControl, IDrivePage
             menu.Items.Add(item);
         }
 
-        if (all && _cut.Count > 0 && InFolder)
+        if (all)
+        {
+            AddListEntries(menu);
+        }
+
+        return menu;
+    }
+
+    /// <summary>The right-click menu of the list itself (no row chosen): "Sortieren nach" and – after Strg/⌘+X – "Einfügen".</summary>
+    internal ContextMenu BuildListMenu()
+    {
+        var menu = new ContextMenu();
+        AddListEntries(menu);
+        return menu;
+    }
+
+    private void AddListEntries(ContextMenu menu)
+    {
+        if (_cut.Count > 0 && InFolder)
         {
             var paste = new MenuItem { Header = $"Einfügen ({Texts.Count(_cut.Count, "Element", "Elemente")})", Icon = new MatIcon { Icon = "paste", Size = 16 } };
             paste.Click += (_, _) => Run(PasteAsync);
             menu.Items.Add(paste);
         }
 
-        return menu;
+        if (menu.Items.Count > 0)
+        {
+            menu.Items.Add(new Separator());
+        }
+
+        // the order of the headers (the toolbar has none): the chosen column ticked, a second choice turns the direction as a click on its header does
+        var sort = new MenuItem { Header = "Sortieren nach", Icon = new MatIcon { Icon = "sort", Size = 16 } };
+        var shown = EffectiveSort;
+        foreach (var (text, column) in SortColumns)
+        {
+            var current = !shown.ServerOrder && shown.Column == column;
+            var item = new MenuItem
+            {
+                Header = current ? $"{text} ({(shown.Descending ? "absteigend" : "aufsteigend")})" : text,
+                Icon = current ? new MatIcon { Icon = "check", Size = 16 } : null,
+            };
+            item.Click += (_, _) => SortBy(_sort.Click(column));
+            sort.Items.Add(item);
+        }
+
+        menu.Items.Add(sort);
     }
 
     private void OpenMoreMenu()
@@ -811,13 +873,8 @@ public sealed class FilesPage : UserControl, IDrivePage
             _list.Select([row]);
         }
 
-        if (Selected.Count == 0)
-        {
-            return;
-        }
-
         e.Handled = true;
-        var menu = BuildMenu(all: true);
+        var menu = Selected.Count == 0 ? BuildListMenu() : BuildMenu(all: true);
         _list.List.ContextMenu = menu;
         menu.Open(_list.List);
     }
@@ -909,7 +966,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         }
         catch (BusinessException exception)
         {
-            _message.Show(exception.Message, InfoSeverity.Error);
+            Notify(exception.Message, InfoSeverity.Error);
         }
 
         if (focused && _list.EditingRow is null && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not TextBox)
@@ -938,7 +995,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         {
             if (row.Item.IsTrashed)
             {
-                _message.Show("Ein Ordner im Papierkorb lässt sich erst nach dem Wiederherstellen öffnen.", InfoSeverity.Info);
+                Notify("Ein Ordner im Papierkorb lässt sich erst nach dem Wiederherstellen öffnen.", InfoSeverity.Info);
                 return;
             }
 
@@ -946,20 +1003,20 @@ public sealed class FilesPage : UserControl, IDrivePage
             return;
         }
 
-        _message.Show($"„{row.Item.Name}“ wird geöffnet …", InfoSeverity.Info);
+        Notify($"„{row.Item.Name}“ wird geöffnet …", InfoSeverity.Info);
         var opened = await FilesService.OpenAsync(row.Item);
         Ui.OpenExternal(opened.Path);
         if (opened.IsOffline)
         {
-            _message.Show($"Keine Verbindung – „{row.Item.Name}“ ist die letzte Fassung auf diesem Computer. Was du speicherst, geht hoch, sobald der Server wieder da ist.", InfoSeverity.Warning);
+            Notify($"Keine Verbindung – „{row.Item.Name}“ ist die letzte Fassung auf diesem Computer. Was du speicherst, geht hoch, sobald der Server wieder da ist.", InfoSeverity.Warning);
         }
         else if (opened.IsLocal)
         {
-            _message.Show($"„{row.Item.Name}“ ist geöffnet (aus dem MatDrive-Ordner).", InfoSeverity.Success);
+            Notify($"„{row.Item.Name}“ ist geöffnet (aus dem MatDrive-Ordner).", InfoSeverity.Success);
         }
         else
         {
-            _message.Show($"„{row.Item.Name}“ ist geöffnet. Was du darin speicherst, lädt MatDrive gleich hoch.", InfoSeverity.Success);
+            Notify($"„{row.Item.Name}“ ist geöffnet. Was du darin speicherst, lädt MatDrive gleich hoch.", InfoSeverity.Success);
         }
     }
 
@@ -977,7 +1034,7 @@ public sealed class FilesPage : UserControl, IDrivePage
     {
         if (!InFolder)
         {
-            _message.Show("Hochladen geht in einen Ordner von „Meine Ablage“ – wechsle dorthin.", InfoSeverity.Info);
+            Notify("Hochladen geht in einen Ordner von „Meine Ablage“ – wechsle dorthin.", InfoSeverity.Info);
             return Task.CompletedTask;
         }
 
@@ -1000,14 +1057,14 @@ public sealed class FilesPage : UserControl, IDrivePage
             var plan = await Task.Run(() => FilesService.PlanUpload(paths));
             if (plan.Files.Count == 0 && plan.Folders.Count == 0)
             {
-                _message.Show("Nichts zum Hochladen (nur Dateien, die MatDrive auslässt).", InfoSeverity.Info);
+                Notify("Nichts zum Hochladen (nur Dateien, die MatDrive auslässt).", InfoSeverity.Info);
                 return;
             }
 
             var cancel = _uploadCancel = new CancellationTokenSource();
             var target = $"„{folderName}“";
             _upload.Start(plan, folderName);
-            _message.Hide();
+            HideMessages();
             var progress = new Progress<UploadProgress>(_upload.Report);
             UploadResult result;
             try
@@ -1025,11 +1082,11 @@ public sealed class FilesPage : UserControl, IDrivePage
                 : "";
             if (result.Cancelled)
             {
-                _message.Show($"Abgebrochen – {result.Files} von {Texts.Count(plan.Files.Count, "Datei", "Dateien")} sind in {target} hochgeladen.{renamed}", InfoSeverity.Warning);
+                Notify($"Abgebrochen – {result.Files} von {Texts.Count(plan.Files.Count, "Datei", "Dateien")} sind in {target} hochgeladen.{renamed}", InfoSeverity.Warning);
             }
             else
             {
-                _message.Show($"{Texts.Count(result.Files, "Datei", "Dateien")} nach {target} hochgeladen.{renamed}", InfoSeverity.Success);
+                Notify($"{Texts.Count(result.Files, "Datei", "Dateien")} nach {target} hochgeladen.{renamed}", InfoSeverity.Success);
             }
 
             if (InFolder)
@@ -1056,7 +1113,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         DriveItem? created = null;
         if (await InputDialog.AskAsync(Owner, "Neuer Ordner", "Name", "Neuer Ordner", "Anlegen", async name => created = await FilesService.CreateFolderAsync(_folderId, name)))
         {
-            _message.Show($"Ordner „{created!.Name}“ angelegt.", InfoSeverity.Success);
+            Notify($"Ordner „{created!.Name}“ angelegt.", InfoSeverity.Success);
             await Load();
             Select(created.Id);
         }
@@ -1067,7 +1124,7 @@ public sealed class FilesPage : UserControl, IDrivePage
     {
         if (Single is { } row && !_list.BeginRename(row))
         {
-            _message.Show("Die Zeile ist gerade nicht zu sehen.", InfoSeverity.Info);
+            Notify("Die Zeile ist gerade nicht zu sehen.", InfoSeverity.Info);
         }
 
         return Task.CompletedTask;
@@ -1105,7 +1162,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         FocusList();
         if (!string.Equals(before, renamed.Name, StringComparison.Ordinal))
         {
-            _message.Show($"„{before}“ heißt jetzt „{renamed.Name}“.", InfoSeverity.Success);
+            Notify($"„{before}“ heißt jetzt „{renamed.Name}“.", InfoSeverity.Success);
             await Load();
         }
     }
@@ -1127,16 +1184,16 @@ public sealed class FilesPage : UserControl, IDrivePage
         var moved = await FilesService.MoveAsync(items, targetId, targetPath);
         if (moved == 0)
         {
-            _message.Show($"Schon in „{targetName}“.", InfoSeverity.Info);
+            Notify($"Schon in „{targetName}“.", InfoSeverity.Info);
             return;
         }
 
         var what = items.Count == 1 ? $"„{items[0].Name}“" : Texts.Count(moved, "Element", "Elemente");
         var before = items.Where(i => i.ParentId != targetId).ToList();
-        _message.Show($"{what} nach „{targetName}“ verschoben.", InfoSeverity.Success, "Rückgängig", () => Run(async () =>
+        Notify($"{what} nach „{targetName}“ verschoben.", InfoSeverity.Success, "Rückgängig", () => Run(async () =>
         {
             var back = await FilesService.MoveBackAsync(before, targetId);
-            _message.Show($"Rückgängig gemacht – {Texts.Count(back, "Element ist", "Elemente sind")} wieder, wo {(back == 1 ? "es" : "sie")} war{(back == 1 ? "" : "en")}.", InfoSeverity.Success);
+            Notify($"Rückgängig gemacht – {Texts.Count(back, "Element ist", "Elemente sind")} wieder, wo {(back == 1 ? "es" : "sie")} war{(back == 1 ? "" : "en")}.", InfoSeverity.Success);
             await Load();
         }));
         await Load();
@@ -1145,7 +1202,7 @@ public sealed class FilesPage : UserControl, IDrivePage
     private async Task CopyItemsAsync(IReadOnlyList<DriveItem> items, long? targetId, IReadOnlyList<DriveCrumb> targetPath, string targetName)
     {
         var copies = await FilesService.CopyAsync(items, targetId, targetPath);
-        _message.Show($"{(copies.Count == 1 ? $"„{copies[0].Name}“" : Texts.Count(copies.Count, "Kopie", "Kopien"))} in „{targetName}“ angelegt.", InfoSeverity.Success);
+        Notify($"{(copies.Count == 1 ? $"„{copies[0].Name}“" : Texts.Count(copies.Count, "Kopie", "Kopien"))} in „{targetName}“ angelegt.", InfoSeverity.Success);
         await Load();
     }
 
@@ -1167,7 +1224,7 @@ public sealed class FilesPage : UserControl, IDrivePage
 
         // the system's clipboard gets the names: something copied in Explorer afterwards wins over the cut (Strg+V then uploads it)
         await Ui.CopyTextAsync(this, string.Join(Environment.NewLine, items.Select(i => i.Name)));
-        _message.Show($"{(items.Count == 1 ? $"„{items[0].Name}“" : Texts.Count(items.Count, "Element", "Elemente"))} ausgeschnitten – öffne den Zielordner und drücke {Ui.CommandKey.Name}+V.", InfoSeverity.Info);
+        Notify($"{(items.Count == 1 ? $"„{items[0].Name}“" : Texts.Count(items.Count, "Element", "Elemente"))} ausgeschnitten – öffne den Zielordner und drücke {Ui.CommandKey.Name}+V.", InfoSeverity.Info);
     }
 
     private Task ClearCutAsync()
@@ -1193,7 +1250,7 @@ public sealed class FilesPage : UserControl, IDrivePage
 
         if (_cut.Count == 0)
         {
-            _message.Show($"Nichts zum Einfügen – schneide erst etwas aus ({Ui.CommandKey.Name}+X) oder kopiere Dateien im {(OperatingSystem.IsMacOS() ? "Finder" : "Explorer")}.", InfoSeverity.Info);
+            Notify($"Nichts zum Einfügen – schneide erst etwas aus ({Ui.CommandKey.Name}+X) oder kopiere Dateien im {(OperatingSystem.IsMacOS() ? "Finder" : "Explorer")}.", InfoSeverity.Info);
             return;
         }
 
@@ -1213,7 +1270,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         var items = Selected.Select(r => r.Item).ToList();
         var star = !items.All(i => i.IsStarred);
         await FilesService.SetStarAsync(items, star);
-        _message.Show(star ? "Mit Stern markiert." : "Stern entfernt.", InfoSeverity.Success);
+        Notify(star ? "Mit Stern markiert." : "Stern entfernt.", InfoSeverity.Success);
         foreach (var row in Selected)
         {
             row.Update(row.Item with { IsStarred = star }, row.Local);
@@ -1241,7 +1298,7 @@ public sealed class FilesPage : UserControl, IDrivePage
 
         var index = _list.Rows.ToList().IndexOf(Selected[0]);
         await FilesService.TrashItemsAsync(items);
-        _message.Show($"{what} {(items.Count == 1 ? "liegt" : "liegen")} im Papierkorb.", InfoSeverity.Success);
+        Notify($"{what} {(items.Count == 1 ? "liegt" : "liegen")} im Papierkorb.", InfoSeverity.Success);
         await Load();
         if (_list.Rows.Count > 0 && index >= 0)
         {
@@ -1258,7 +1315,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         }
 
         await FilesService.RestoreAsync(items);
-        _message.Show($"{(items.Count == 1 ? $"„{items[0].Name}“ ist" : Texts.Count(items.Count, "Element ist", "Elemente sind"))} wiederhergestellt.", InfoSeverity.Success);
+        Notify($"{(items.Count == 1 ? $"„{items[0].Name}“ ist" : Texts.Count(items.Count, "Element ist", "Elemente sind"))} wiederhergestellt.", InfoSeverity.Success);
         await Load();
     }
 
@@ -1278,7 +1335,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         }
 
         await FilesService.DeleteForeverAsync(items);
-        _message.Show($"{what} endgültig gelöscht.", InfoSeverity.Success);
+        Notify($"{what} endgültig gelöscht.", InfoSeverity.Success);
         await Load();
     }
 
@@ -1299,7 +1356,7 @@ public sealed class FilesPage : UserControl, IDrivePage
 
         var url = await FilesService.LinkAsync(row.Item.Id);
         await Ui.CopyTextAsync(this, url);
-        _message.Show($"Link kopiert: {url}", InfoSeverity.Success);
+        Notify($"Link kopiert: {url}", InfoSeverity.Success);
     }
 
     private async Task VersionsAsync()
@@ -1319,7 +1376,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         }
 
         await FilesService.DownloadAsync(row.Item, target);
-        _message.Show($"Gespeichert: {target}", InfoSeverity.Success);
+        Notify($"Gespeichert: {target}", InfoSeverity.Success);
     }
 
     private Task RevealAsync()
@@ -1330,7 +1387,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         }
         else
         {
-            _message.Show("Dieses Element liegt nicht auf diesem Computer.", InfoSeverity.Info);
+            Notify("Dieses Element liegt nicht auf diesem Computer.", InfoSeverity.Info);
         }
 
         return Task.CompletedTask;
@@ -1483,7 +1540,7 @@ public sealed class FilesPage : UserControl, IDrivePage
 
         if (result == DragDropEffects.None && tooLarge is not null)
         {
-            _message.Show(tooLarge, InfoSeverity.Info);
+            Notify(tooLarge, InfoSeverity.Info);
         }
     }
 
@@ -1550,6 +1607,11 @@ public sealed class FilesPage : UserControl, IDrivePage
             e.DragEffects = DragDropEffects.None;
             _list.ShowDrop(null);
             return;
+        }
+
+        if (_snackbar.IsVisible)
+        {
+            _snackbar.Hide(); // the words of the drop take its place at the foot of the list
         }
 
         if (target is null)
@@ -1633,7 +1695,7 @@ public sealed class FilesPage : UserControl, IDrivePage
 
         if (target is null)
         {
-            _message.Show("Hochladen geht in einen Ordner von „Meine Ablage“ – wechsle dorthin.", InfoSeverity.Info);
+            Notify("Hochladen geht in einen Ordner von „Meine Ablage“ – wechsle dorthin.", InfoSeverity.Info);
             return;
         }
 

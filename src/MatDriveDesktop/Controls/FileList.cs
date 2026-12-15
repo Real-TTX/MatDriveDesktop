@@ -2,7 +2,10 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Collections;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
@@ -13,6 +16,8 @@ using Avalonia.VisualTree;
 using MatCloud.Contract.Drive;
 using MatDesktop;
 using MatDriveDesktop.Core.Business;
+using MatDriveDesktop.Core.Models;
+using MatDriveDesktop.Core.Platform;
 using MatDriveDesktop.Core.Sync;
 
 namespace MatDriveDesktop.Controls;
@@ -64,9 +69,20 @@ public sealed class FileRow(DriveItem item, LocalState local)
 /// the rows in view, their views are recycled), no pages, rows kept by id (<see cref="SetRows"/> changes the list in place), the headers Name, Geändert and Größe
 /// sort (a second click turns the direction), a thin progress line under the header while a folder is fetched, the empty folder with a drop hint, the highlight of a
 /// drop target (a folder row) and the frame with the words of a drop over the whole list, and the name of a row edited in place (F2).
+/// <para>
+/// <see cref="Density"/>: <see cref="ListDensity.Compact"/> = flat rows of 32 px with hairlines between them (hover, selection and the drop target as in the cards),
+/// <see cref="ListDensity.Normal"/> = the cards of <c>MatCardRow</c>. The wheel scrolls as many rows per notch as the system says (<see cref="WheelSettings"/>, the
+/// Explorer's 3 by default), a notch eased over a few frames, a touchpad's fine steps at once and in proportion.
+/// </para>
 /// </summary>
 public sealed class FileList : Grid
 {
+    /// <summary>The height of a compact row (the frame; the hairline lies inside it).</summary>
+    public const double CompactRowHeight = 32;
+
+    /// <summary>How long a notch of the wheel glides.</summary>
+    private static readonly TimeSpan GlideTime = TimeSpan.FromMilliseconds(140);
+
     private readonly ListBox _list = new();
     private readonly AvaloniaList<FileRow> _rows = [];
     private readonly Grid _header = new();
@@ -84,6 +100,13 @@ public sealed class FileList : Grid
     private FileSort _sort = FileSort.ByName;
     private FileRow? _dropTarget;
     private bool _refilling;
+    private ListDensity _density = ListDensity.Compact;
+    private readonly System.Diagnostics.Stopwatch _glideClock = new();
+    private bool _gliding;
+    private bool _frameRequested;
+    private double _glideFrom;
+    private double _glideTo;
+    private double _glideLast;
 
     public FileList(string name)
     {
@@ -98,7 +121,7 @@ public sealed class FileList : Grid
         Children.Add(_loading);
 
         _list.Theme = Ui.Theme("MatList");
-        _list.ItemContainerTheme = Ui.Theme("MatCardRow");
+        _list.ItemContainerTheme = RowTheme(_density);
         _list.SelectionMode = SelectionMode.Multiple;
         _list.IsTextSearchEnabled = false; // the page's type-ahead (by name) instead of the ListBox's (by ToString)
         _list.ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
@@ -122,6 +145,7 @@ public sealed class FileList : Grid
                 RowActivated?.Invoke(this, row);
             }
         }, Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+        _list.AddHandler(PointerWheelChangedEvent, OnWheel, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         SetRow(_list, 2);
         Children.Add(_list);
 
@@ -145,6 +169,9 @@ public sealed class FileList : Grid
         target.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("Mat.AccentSoft")));
         target.Setters.Add(new Setter(Border.BorderBrushProperty, new DynamicResourceExtension("Mat.Accent")));
         Styles.Add(target);
+        var targetLine = new Style(x => x.OfType<ListBoxItem>().Class("drop-target").Template().OfType<Border>().Name("Line"));
+        targetLine.Setters.Add(new Setter(IsVisibleProperty, false));
+        Styles.Add(targetLine);
         BuildHeader();
     }
 
@@ -201,6 +228,60 @@ public sealed class FileList : Grid
             }
         }
     }
+
+    /// <summary>Compact rows (flat, 32 px, hairlines) or the cards (Einstellungen › Allgemein › Dichte); the selection and the scroll position stay.</summary>
+    public ListDensity Density
+    {
+        get => _density;
+        set
+        {
+            if (value == _density)
+            {
+                return;
+            }
+
+            _density = value;
+            EndRename();
+            StopGlide();
+            var selected = SelectedRows;
+            var offset = Offset;
+            _refilling = true;
+            try
+            {
+                // the containers take the new theme when they are made again
+                _list.ItemContainerTheme = RowTheme(value);
+                _list.ItemsSource = null;
+                _list.ItemsSource = _rows;
+                foreach (var row in selected)
+                {
+                    _list.SelectedItems?.Add(row);
+                }
+            }
+            finally
+            {
+                _refilling = false;
+            }
+
+            Offset = offset;
+        }
+    }
+
+    /// <summary>How far one row is from the next (its height and the gap of a card), measured on a row in view.</summary>
+    public double RowPitch
+    {
+        get
+        {
+            if (_list.GetRealizedContainers().FirstOrDefault(c => c.Bounds.Height > 0) is { } container)
+            {
+                return container.Bounds.Height + container.Margin.Top + container.Margin.Bottom;
+            }
+
+            return _density == ListDensity.Compact ? CompactRowHeight : 49;
+        }
+    }
+
+    /// <summary>A notch of the wheel is still gliding (tests wait for it).</summary>
+    public bool IsGliding => _gliding;
 
     /// <summary>The order shown by the arrows of the headers (the page sorts the rows).</summary>
     public FileSort Sort
@@ -354,6 +435,8 @@ public sealed class FileList : Grid
         get => Scroller?.Offset ?? default;
         set
         {
+            StopGlide();
+
             // new rows: the extent is known after the next layout – set it now and once more after that layout (else it would be cut to the old extent)
             if (Scroller is { } scroller)
             {
@@ -417,6 +500,167 @@ public sealed class FileList : Grid
         _dropPill.Use(Border.BackgroundProperty, invalid ? "Mat.DangerBg" : "Mat.Accent");
         _dropText.Use(TextBlock.ForegroundProperty, invalid ? "Mat.DangerText" : "Mat.Surface");
         _dropIcon.Use(MatIcon.ForegroundProperty, invalid ? "Mat.DangerText" : "Mat.Surface");
+    }
+
+    // ---- the wheel ----
+
+    /// <summary>
+    /// The wheel: a notch (a whole step of the wheel) scrolls <see cref="WheelSettings.ScrollLines"/> rows and glides there in <see cref="GlideTime"/> (notches in a
+    /// row add up); a fine step of a touchpad or a high-resolution wheel (a fraction) scrolls at once and in proportion – on Windows by the same measure (as the
+    /// Explorer does), on macOS as Avalonia gives it (the trackpad's own pixels). Shift (sideways) and a list that fits are left to the scroll viewer.
+    /// </summary>
+    private void OnWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (Scroller is not { } scroller || e.Delta.Y == 0 || e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            return;
+        }
+
+        var max = Math.Max(0, scroller.Extent.Height - scroller.Viewport.Height);
+        var notch = Math.Abs(e.Delta.Y) >= 0.999 && Math.Abs(e.Delta.Y - Math.Round(e.Delta.Y)) < 0.001;
+        if (max <= 0 || (!notch && !OperatingSystem.IsWindows()))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        var lines = WheelSettings.ScrollLines();
+        var step = lines == WheelSettings.PageScroll ? Math.Max(RowPitch, scroller.Viewport.Height - RowPitch) : lines * RowPitch;
+        var from = _gliding ? _glideTo : scroller.Offset.Y;
+        var to = Math.Clamp(from - e.Delta.Y * step, 0, max);
+        if (!notch)
+        {
+            StopGlide();
+            scroller.Offset = new Vector(scroller.Offset.X, to);
+            return;
+        }
+
+        _glideFrom = _glideLast = scroller.Offset.Y;
+        _glideTo = to;
+        _glideClock.Restart();
+        _gliding = true;
+        NextFrame();
+    }
+
+    /// <summary>The glide moves once a frame (the window's animation frame: in step with the screen).</summary>
+    private void NextFrame()
+    {
+        if (_frameRequested)
+        {
+            return;
+        }
+
+        if (TopLevel.GetTopLevel(this) is not { } top)
+        {
+            // not in a window: there at once
+            if (Scroller is { } scroller)
+            {
+                scroller.Offset = new Vector(scroller.Offset.X, _glideTo);
+            }
+
+            StopGlide();
+            return;
+        }
+
+        _frameRequested = true;
+        top.RequestAnimationFrame(_ =>
+        {
+            _frameRequested = false;
+            if (_gliding)
+            {
+                GlideStep();
+            }
+
+            if (_gliding)
+            {
+                NextFrame();
+            }
+        });
+    }
+
+    private void GlideStep()
+    {
+        if (Scroller is not { } scroller || Math.Abs(scroller.Offset.Y - _glideLast) > 1)
+        {
+            // gone, or moved by something else meanwhile (the scroll bar, a key): that wins
+            StopGlide();
+            return;
+        }
+
+        var progress = Math.Min(1, _glideClock.Elapsed.TotalMilliseconds / GlideTime.TotalMilliseconds);
+        var eased = 1 - Math.Pow(1 - progress, 3);
+        _glideLast = _glideFrom + (_glideTo - _glideFrom) * eased;
+        scroller.Offset = new Vector(scroller.Offset.X, _glideLast);
+        _glideLast = scroller.Offset.Y;
+        if (progress >= 1)
+        {
+            StopGlide();
+        }
+    }
+
+    private void StopGlide()
+    {
+        _gliding = false;
+        _glideClock.Reset();
+    }
+
+    // ---- the look of a row ----
+
+    private static ControlTheme? _cardRow;
+    private static ControlTheme? _compactRow;
+
+    private static ControlTheme RowTheme(ListDensity density) => density == ListDensity.Compact
+        ? _compactRow ??= CompactRowTheme()
+        : _cardRow ??= Ui.Theme("MatCardRow");
+
+    /// <summary>
+    /// A compact row: MatCardRow's states (a step darker under the pointer, the tint of the accent with its line all around when chosen, the ring's colour with the
+    /// keyboard focus) on a flat row of <see cref="CompactRowHeight"/> without a gap, its frame in the colour of the surface and a hairline at its foot (hidden while
+    /// the row is under the pointer, chosen or a drop target). Only MatDesktop's tokens.
+    /// </summary>
+    private static ControlTheme CompactRowTheme()
+    {
+        var theme = new ControlTheme(typeof(ListBoxItem)) { BasedOn = Ui.Theme("MatCardRow") };
+        theme.Setters.Add(new Setter(TemplatedControl.BorderBrushProperty, new DynamicResourceExtension("Mat.Surface")));
+        theme.Setters.Add(new Setter(TemplatedControl.CornerRadiusProperty, new DynamicResourceExtension("Mat.Radius")));
+        theme.Setters.Add(new Setter(TemplatedControl.PaddingProperty, new Thickness(MatTokens.Size.Space4 - 2, 0)));
+        theme.Setters.Add(new Setter(MarginProperty, new Thickness(0)));
+        theme.Setters.Add(new Setter(MinHeightProperty, CompactRowHeight));
+        theme.Setters.Add(new Setter(TemplatedControl.TemplateProperty, new FuncControlTemplate<ListBoxItem>((item, scope) =>
+        {
+            var presenter = new ContentPresenter
+            {
+                Name = "PART_ContentPresenter",
+                VerticalAlignment = VerticalAlignment.Center,
+                [~ContentPresenter.ContentProperty] = new TemplateBinding(ContentControl.ContentProperty),
+                [~ContentPresenter.ContentTemplateProperty] = new TemplateBinding(ContentControl.ContentTemplateProperty),
+                [~ContentPresenter.ForegroundProperty] = new TemplateBinding(TemplatedControl.ForegroundProperty),
+                [~ContentPresenter.HorizontalContentAlignmentProperty] = new TemplateBinding(ContentControl.HorizontalContentAlignmentProperty),
+            }.RegisterInNameScope(scope);
+            var frame = new Border
+            {
+                Name = "Frame",
+                [~Border.BackgroundProperty] = new TemplateBinding(TemplatedControl.BackgroundProperty),
+                [~Border.BorderBrushProperty] = new TemplateBinding(TemplatedControl.BorderBrushProperty),
+                [~Border.BorderThicknessProperty] = new TemplateBinding(TemplatedControl.BorderThicknessProperty),
+                [~Border.CornerRadiusProperty] = new TemplateBinding(TemplatedControl.CornerRadiusProperty),
+                [~Decorator.PaddingProperty] = new TemplateBinding(TemplatedControl.PaddingProperty),
+                [~MinHeightProperty] = new TemplateBinding(MinHeightProperty),
+                Child = presenter,
+            }.RegisterInNameScope(scope);
+            var line = new Border { Name = "Line", Height = 1, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(MatTokens.Size.Space2, 0), IsHitTestVisible = false }
+                .Use(Border.BackgroundProperty, "Mat.Border")
+                .RegisterInNameScope(scope);
+            return new Panel { Children = { frame, line } };
+        })));
+        foreach (var state in new[] { ":pointerover", ":selected" })
+        {
+            var hide = new Style(x => x.Nesting().Class(state).Template().OfType<Border>().Name("Line"));
+            hide.Setters.Add(new Setter(IsVisibleProperty, false));
+            theme.Children.Add(hide);
+        }
+
+        return theme;
     }
 
     // ---- the name edited in place ----

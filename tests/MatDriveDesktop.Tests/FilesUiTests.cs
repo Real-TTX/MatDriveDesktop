@@ -112,7 +112,7 @@ public sealed class FilesUiTests
         WaitFor(page.LastAction);
         WaitFor(page.Loading);
         Assert.Equal(["Angebot.pdf", "Plan.txt"], page.Rows.Select(r => r.Item.Name));
-        Assert.Contains("hochgeladen", page.Message.Text);
+        Assert.Contains("hochgeladen", page.Snackbar.Text);
         Save(window, "Files-Folder");
 
         // F2 renames in the row (Enter saves, an error stays at the row, the part before the extension is selected), Entf asks and puts into the trash

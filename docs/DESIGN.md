@@ -419,8 +419,23 @@ kinds of server). Every check is `Business/FilesService`'s; the UI only shows.
   template (`FileRowView` follows its row) – **no pages**, only the rows in view are realized (5,001 rows: 8 containers; `FileListUiTests`). A row is a `FileRow` per
   item id while the folder is shown: a fresh listing changes the rows **in place** (`FileList.SetRows`: removes and inserts, the same objects – the selection, the
   focus and the scroll position stay; another order refills with the same objects and restores both). The headers **Name**, **Geändert**, **Größe** sort (folders
-  always first; a second click turns the direction; the sort of the toolbar follows – `FileListRules.Sort`, `FileSort`); Zuletzt / Papierkorb keep the server's order
-  until a header is clicked.
+  always first; a second click turns the direction – `FileListRules.Sort`, `FileSort`; the toolbar has no sort of its own since 15.12.2026, the right-click menu
+  of the list has "Sortieren nach" with the column ticked); Zuletzt / Papierkorb keep the server's order until a header is clicked.
+- **Density** (owner's check 15.12.2026: "Zeilen sind hohe Karten"): Einstellungen › Allgemein › **Dichte** (`AppSettings.FileListDensity`) – **Kompakt** (the
+  default) = flat rows of 32 px without gaps, hairlines (`Mat.Border`) between them, the row under the pointer a step darker, the chosen one the accent's tint with
+  its line all around, the drop target the same (the hairline hidden there) – MatCardRow's states on a template of its own (`FileList.CompactRowTheme`, tokens
+  only); **Normal** = the cards of `MatCardRow` (49 px a row). Only the file list – Aktivität and the dialogs keep their cards. A change applies at once (the
+  selection and the scroll position stay).
+- **The wheel** (owner: "ein Rasten rollt genau eine Zeile"): one notch scrolls as many rows as Windows says (Maus › "Mehrere Zeilen gleichzeitig",
+  `SPI_GETWHEELSCROLLLINES` → `WheelSettings.ScrollLines`; "eine Bildschirmseite" = a page; 3 elsewhere and by default) and glides there over 140 ms on the
+  window's animation frames (notches in a row add up); a fraction of a notch (a precision touchpad, a high-resolution wheel) moves at once and in proportion – on
+  Windows by the same measure as the Explorer, on macOS as Avalonia gives it (the trackpad's own pixels). Shift, the scroll bar and the keys are the
+  `ScrollViewer`'s.
+- **Messages never move the list** (owner: "die Zeilen springen unter dem Zeiger"): results and hints ("2 Elemente nach „Ziel“ verschoben. Rückgängig") float
+  over the foot of the list (`Controls/Snackbar`: the state's tint and icon on a card of the surface, the action and a close button; gone after 8 s, not while the
+  pointer rests on it; hidden while something is dragged over the list, where the drop's pill stands). Only errors stand in the `InfoBar` above the list.
+- **Narrow windows:** the toolbar is search + view + the count on one line (`ListToolbar(oneLine: true)`: the search gives way from 260 down to 140 px before
+  anything wraps); the count is never cut (from an 880 px window, content 670 px, down to 760, content 610 px – `FileListUiTests`).
 - **Stale-while-revalidate** (`Business/FolderCache`, `FilesService.LoadFolderAsync` / `CachedFolder`): every folder fetched in this session is kept in memory per
   account (at most 300, the oldest used go first; cleared at sign-out) with where its items are (`FolderView.States` – "Hier" is computed in the same background
   step as the listing). Opening a folder seen before shows it **at once** and fetches it again in the background; the list is never blanked – a thin progress line

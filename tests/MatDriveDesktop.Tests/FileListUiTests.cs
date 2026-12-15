@@ -6,10 +6,12 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using MatCloud.Contract.Drive;
 using MatDriveDesktop.Controls;
 using MatDriveDesktop.Core.Business;
 using MatDriveDesktop.Core.Models;
+using MatDriveDesktop.Core.Platform;
 using MatDriveDesktop.Pages;
 using Xunit.Abstractions;
 using static MatDriveDesktop.Tests.UiTests;
@@ -69,6 +71,25 @@ public sealed class FileListUiTests(ITestOutputHelper output)
     }
 
     private static string[] Names(FilesPage page) => page.Rows.Select(r => r.Item.Name).ToArray();
+
+    private static Border FrameOf(ListBoxItem container) => container.GetVisualDescendants().OfType<Border>().First(b => b.Name == "Frame");
+
+    private static object? Resource(Control control, string key) => control.TryFindResource(key, control.ActualThemeVariant, out var value) ? value : null;
+
+    /// <summary>
+    /// Waits for a condition while the dispatcher runs its timers and the window its animation frames (a test that blocks the thread – <see cref="UiTests.Pump"/> –
+    /// stops both).
+    /// </summary>
+    private static async Task UntilAsync(Func<bool> condition, int seconds = 10)
+    {
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < until, "the condition did not come true in time");
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            await Task.Delay(10);
+        }
+    }
 
     private static async Task<DataTransfer> FilesTransfer(Window window, params string[] paths)
     {
@@ -251,18 +272,26 @@ public sealed class FileListUiTests(ITestOutputHelper output)
         page.TypeAhead("z");
         Assert.Equal("Zeug", Assert.Single(page.Table.SelectedRows).Item.Name);
 
-        // the headers: Größe (the largest first), again (the smallest first), Name; folders stay first; the toolbar follows
+        // the headers: Größe (the largest first), again (the smallest first), Name; folders stay first; the toolbar has no sort of its own
+        Assert.Null(page.Toolbar.Sort);
         Click(page.Table.HeaderButtons[FileSortColumn.Size]);
         Assert.Equal(["Zeug", "Bert.txt", "Berta.txt", "Anna.txt"], Names(page));
-        Assert.Equal(2, page.Toolbar.SortIndex);
         Click(page.Table.HeaderButtons[FileSortColumn.Size]);
         Assert.Equal(["Zeug", "Anna.txt", "Berta.txt", "Bert.txt"], Names(page));
         Click(page.Table.HeaderButtons[FileSortColumn.Name]);
         Assert.Equal(["Zeug", "Anna.txt", "Bert.txt", "Berta.txt"], Names(page));
         Click(page.Table.HeaderButtons[FileSortColumn.Name]);
         Assert.Equal(["Zeug", "Berta.txt", "Bert.txt", "Anna.txt"], Names(page));
-        Assert.Equal(0, page.Toolbar.SortIndex);
         Assert.Equal("Zeug", Assert.Single(page.Table.SelectedRows).Item.Name); // the selection stays over a new order
+
+        // the right-click menu of the list: "Sortieren nach" with the column ticked; Größe from there, then Name again
+        var sortMenu = page.BuildListMenu().Items.OfType<MenuItem>().Single(i => Equals(i.Header, "Sortieren nach"));
+        var sortEntries = sortMenu.Items.OfType<MenuItem>().ToList();
+        Assert.Equal(["Name (absteigend)", "Geändert", "Größe"], sortEntries.Select(i => i.Header as string));
+        sortEntries[2].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.Equal(["Zeug", "Bert.txt", "Berta.txt", "Anna.txt"], Names(page));
+        Click(page.Table.HeaderButtons[FileSortColumn.Name]);
+        Assert.Equal(["Zeug", "Anna.txt", "Bert.txt", "Berta.txt"], Names(page));
 
         // Strg+A selects every row
         page.FocusList();
@@ -271,6 +300,218 @@ public sealed class FileListUiTests(ITestOutputHelper output)
         Assert.Equal(4, page.Table.SelectedRows.Count);
         Save(window, "FileList-Sorted");
         Close(window);
+    }
+
+    [AvaloniaFact]
+    public async Task A_notch_of_the_wheel_scrolls_three_rows_and_a_touchpad_its_fine_steps()
+    {
+        using var data = new TestData();
+        var server = await SignInAsync(data);
+        var big = server.AddFolder("Groß");
+        for (var index = 0; index < 1500; index++)
+        {
+            server.AddFile($"Groß/Datei {index:0000}.txt", "x");
+        }
+
+        var (window, page) = OpenFiles();
+        WaitFor(page.Navigate(big));
+        Settle(window);
+        var pitch = page.Table.RowPitch;
+        var lines = WheelSettings.ScrollLines();
+        var notch = lines == WheelSettings.PageScroll ? (double?)null : lines * pitch;
+        output.WriteLine($"row pitch {pitch:0.#} px, {lines} rows per notch");
+        Assert.Equal(0, page.Table.Offset.Y);
+
+        // one notch down: the system's rows (the Explorer's 3), gliding there
+        var point = Center(page.Table.List, window);
+        window.MouseWheel(point, new Vector(0, -1));
+        Assert.True(page.Table.IsGliding);
+        await UntilAsync(() => !page.Table.IsGliding);
+        Settle(window);
+        var one = page.Table.Offset.Y;
+        if (notch is { } expected)
+        {
+            Assert.Equal(expected, one, 1);
+            Assert.InRange(one, 2.5 * pitch, 100 * pitch); // never the one row of a plain ScrollViewer
+        }
+
+        // two notches at once add up; one up goes back
+        window.MouseWheel(point, new Vector(0, -1));
+        window.MouseWheel(point, new Vector(0, -1));
+        await UntilAsync(() => !page.Table.IsGliding);
+        Assert.Equal(3 * one, page.Table.Offset.Y, 1);
+        window.MouseWheel(point, new Vector(0, 1));
+        await UntilAsync(() => !page.Table.IsGliding);
+        Assert.Equal(2 * one, page.Table.Offset.Y, 1);
+
+        // a touchpad's fine step: at once, in proportion, no glide
+        var before = page.Table.Offset.Y;
+        window.MouseWheel(point, new Vector(0, -0.1));
+        Assert.False(page.Table.IsGliding);
+        Settle(window);
+        var fine = page.Table.Offset.Y - before;
+        output.WriteLine($"a notch {one:0.#} px, a touchpad step of 0.1 {fine:0.#} px");
+        Assert.InRange(fine, 0.5, one / 3);
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal(one * 0.1, fine, 1); // the Explorer's measure: a tenth of a notch
+        }
+
+        // the top stops the wheel
+        page.Table.Offset = new Vector(0, 0);
+        Settle(window);
+        window.MouseWheel(point, new Vector(0, 1));
+        await UntilAsync(() => !page.Table.IsGliding);
+        Assert.Equal(0, page.Table.Offset.Y);
+        Close(window);
+    }
+
+    [AvaloniaFact]
+    public async Task Compact_rows_are_flat_and_32_px_and_Normal_keeps_the_cards()
+    {
+        using var data = new TestData();
+        var server = await SignInAsync(data);
+        server.AddFolder("Projekte");
+        for (var index = 0; index < 40; index++)
+        {
+            server.AddFile($"Datei {index:00}.txt", "x");
+        }
+
+        Assert.Equal(ListDensity.Compact, SettingsService.Get().FileListDensity); // the default
+        var (window, page) = OpenFiles();
+        Assert.Equal(ListDensity.Compact, page.Table.Density);
+        var compact = page.Table.RowPitch;
+        var first = page.Table.ContainerOf(page.Rows[0])!;
+        Assert.InRange(compact, 31, 35);
+        Assert.Equal(default, first.Margin); // no gap between the rows
+        Assert.InRange(page.Table.RealizedCount, 1, 60);
+
+        // what a row shows works compact: the drop target, the name edited in place inside the row
+        page.Table.HighlightRow(page.Rows[0]);
+        Settle(window);
+        Assert.Contains("drop-target", first.Classes);
+        Assert.Equal(Resource(first, "Mat.AccentSoft"), FrameOf(first).Background);
+        Assert.Equal(Resource(first, "Mat.Accent"), FrameOf(first).BorderBrush);
+        page.Table.HighlightRow(null);
+        Settle(window);
+        Assert.Equal(Resource(first, "Mat.Surface"), FrameOf(first).Background);
+        page.SelectByName("Datei 03.txt");
+        var row = Assert.Single(page.Table.SelectedRows);
+        Settle(window);
+        var chosen = page.Table.ContainerOf(row)!;
+        Assert.Equal(Resource(chosen, "Mat.AccentSoft"), FrameOf(chosen).Background); // the chosen row: the tint and line of the accent
+        Assert.Equal(Resource(chosen, "Mat.Accent"), FrameOf(chosen).BorderBrush);
+        Assert.True(page.Table.BeginRename(row));
+        Settle(window);
+        Assert.InRange(page.Table.RenameBox!.Bounds.Height, 10, compact);
+        Assert.Equal("Datei 03", page.Table.RenameBox.SelectedText);
+        page.Table.EndRename();
+        Save(window, "FileList-Compact");
+
+        // Einstellungen › Allgemein › Dichte: Normal = the cards again (the selection stays)
+        SettingsService.Update(settings => settings with { FileListDensity = ListDensity.Normal });
+        Settle(window);
+        Assert.Equal(ListDensity.Normal, page.Table.Density);
+        var cards = page.Table.RowPitch;
+        output.WriteLine($"compact {compact:0.#} px a row, normal {cards:0.#} px");
+        Assert.True(cards > compact + 10, $"cards {cards}, compact {compact}");
+        Assert.True(page.Table.ContainerOf(page.Rows[0])!.Margin.Bottom > 0);
+        Assert.Same(row, Assert.Single(page.Table.SelectedRows));
+        Save(window, "FileList-Normal");
+        SettingsService.Update(settings => settings with { FileListDensity = ListDensity.Compact });
+        Settle(window);
+        Assert.Equal(compact, page.Table.RowPitch, 1);
+        Close(window);
+    }
+
+    [AvaloniaFact]
+    public async Task A_message_floats_over_the_list_and_never_moves_it()
+    {
+        using var data = new TestData();
+        var server = await SignInAsync(data);
+        server.AddFolder("Ziel");
+        server.AddFile("eins.txt", "1");
+        var (window, page) = OpenFiles();
+        var top = page.Table.Bounds.Y;
+        var listTop = page.Table.TranslatePoint(default, window)!.Value.Y;
+
+        // a result ("… ausgeschnitten"): over the foot of the list, the list stays where it was
+        page.SelectByName("eins.txt");
+        page.FocusList();
+        window.KeyPressQwerty(PhysicalKey.X, Command);
+        WaitFor(page.LastAction);
+        Settle(window);
+        Assert.Contains("ausgeschnitten", page.Snackbar.Text);
+        Assert.False(page.Message.IsVisible);
+        Assert.Equal(top, page.Table.Bounds.Y);
+        Assert.Equal(listTop, page.Table.TranslatePoint(default, window)!.Value.Y);
+        var bar = page.Snackbar.TranslatePoint(default, window)!.Value;
+        var list = page.Table.TranslatePoint(default, window)!.Value;
+        Assert.InRange(bar.Y + page.Snackbar.Bounds.Height, list.Y + page.Table.Bounds.Height / 2, list.Y + page.Table.Bounds.Height);
+        Save(window, "FileList-Snackbar");
+
+        // moved with "Rückgängig": clickable while shown, the list still in its place
+        page.Snackbar.Duration = TimeSpan.FromMilliseconds(400);
+        var ziel = page.Rows.Single(r => r.Item.Name == "Ziel");
+        WaitFor(page.Navigate(ziel.Item.Id));
+        page.FocusList();
+        window.KeyPressQwerty(PhysicalKey.V, Command);
+        WaitFor(page.LastAction);
+        Settle(window);
+        Assert.Contains("verschoben", page.Snackbar.Text);
+        Assert.True(page.Snackbar.ActionButton.IsVisible);
+        Assert.Equal(top, page.Table.Bounds.Y);
+
+        // it fades after its time and goes; the list never moved
+        await UntilAsync(() => !page.Snackbar.IsVisible);
+        Assert.Null(page.Snackbar.Text);
+        Assert.Equal(top, page.Table.Bounds.Y);
+        Close(window);
+    }
+
+    [AvaloniaFact]
+    public async Task The_toolbar_keeps_one_line_in_a_narrow_window_and_the_count_is_never_cut()
+    {
+        using var data = new TestData();
+        var server = await SignInAsync(data);
+        for (var index = 0; index < 12; index++)
+        {
+            server.AddFolder($"Ordner {index:00}");
+            server.AddFile($"Datei {index:00}.txt", "x");
+        }
+
+        foreach (var width in new[] { 880.0, 760.0 })
+        {
+            SyncService.Start();
+            var window = Open(width, 819);
+            window.ShowFiles();
+            var page = window.FilesPage;
+            WaitFor(page.Loading);
+            Settle(window);
+            Assert.Equal("12 Ordner, 12 Dateien", page.CountLabel.Text);
+
+            // the search and the view on one line, the search giving way; no sort in the toolbar
+            var search = page.Toolbar.Search;
+            var view = page.Toolbar.Filter!;
+            Assert.Null(page.Toolbar.Sort);
+            var searchAt = search.TranslatePoint(default, window)!.Value;
+            var viewAt = view.TranslatePoint(default, window)!.Value;
+            var countAt = page.CountLabel.TranslatePoint(default, window)!.Value;
+            output.WriteLine($"window {width}: content {page.Bounds.Width:0} px, search {search.Bounds.Width:0} px, count {page.CountLabel.Bounds.Width:0}/{page.CountLabel.DesiredSize.Width:0} px");
+            Assert.Equal(searchAt.Y, viewAt.Y, 1);
+            Assert.True(viewAt.X > searchAt.X + search.Bounds.Width - 1);
+            Assert.InRange(search.Bounds.Width, ListToolbar.SearchMinWidth, ListToolbar.SearchWidth);
+            Assert.True(page.Toolbar.Bounds.Height < 2 * view.Bounds.Height, "the toolbar wrapped");
+
+            // the count: whole, at the right of the view, inside the page
+            Assert.True(page.CountLabel.Bounds.Width >= page.CountLabel.DesiredSize.Width - page.CountLabel.Margin.Left - page.CountLabel.Margin.Right - 0.5, "the count is cut");
+            Assert.True(countAt.X >= viewAt.X + view.Bounds.Width - 1, "the count lies over the view");
+            var pageRight = page.TranslatePoint(new Point(page.Bounds.Width, 0), window)!.Value.X;
+            Assert.True(countAt.X + page.CountLabel.Bounds.Width <= pageRight, "the count is cut at the right");
+            Assert.InRange(countAt.Y, searchAt.Y - 2, searchAt.Y + search.Bounds.Height);
+            Save(window, $"FileList-Toolbar-{width:0}");
+            Close(window);
+        }
     }
 
     [AvaloniaFact]
@@ -328,8 +569,8 @@ public sealed class FileListUiTests(ITestOutputHelper output)
         Assert.True(server.Exists("Projekte/Ordner/zwei.txt"));
         Assert.Equal("x alt", server.Read("Projekte/x.txt"));
         Assert.Equal("x neu", server.Read("Projekte/x (2).txt"));
-        Assert.Contains("3 Dateien nach „Projekte“ hochgeladen", page.Message.Text);
-        Assert.Contains("Nummer", page.Message.Text);
+        Assert.Contains("3 Dateien nach „Projekte“ hochgeladen", page.Snackbar.Text);
+        Assert.Contains("Nummer", page.Snackbar.Text);
         Assert.Contains("Ordner", Names(page));
         Assert.Contains("x (2).txt", Names(page));
 
@@ -348,7 +589,7 @@ public sealed class FileListUiTests(ITestOutputHelper output)
         Click(page.UploadProgress.CancelButton);
         WaitFor(upload);
         Assert.False(page.UploadProgress.IsVisible);
-        Assert.StartsWith("Abgebrochen – 1 von 3 Dateien", page.Message.Text);
+        Assert.StartsWith("Abgebrochen – 1 von 3 Dateien", page.Snackbar.Text);
         Assert.False(server.Exists("Projekte/stapel 3.txt"));
         Close(window);
     }
@@ -378,9 +619,9 @@ public sealed class FileListUiTests(ITestOutputHelper output)
         WaitFor(page.LastAction);
         Assert.True(server.Exists("Ziel/eins.txt") && server.Exists("Ziel/zwei.txt"));
         Assert.Equal(["A", "Ziel"], Names(page));
-        Assert.Equal("2 Elemente nach „Ziel“ verschoben.", page.Message.Text);
-        Assert.True(page.Message.ActionButton.IsVisible);
-        Click(page.Message.ActionButton); // Rückgängig
+        Assert.Equal("2 Elemente nach „Ziel“ verschoben.", page.Snackbar.Text);
+        Assert.True(page.Snackbar.ActionButton.IsVisible);
+        Click(page.Snackbar.ActionButton); // Rückgängig
         WaitFor(page.LastAction);
         Assert.True(server.Exists("eins.txt") && server.Exists("zwei.txt"));
         Assert.Equal(["A", "Ziel", "eins.txt", "zwei.txt"], Names(page));
@@ -441,14 +682,14 @@ public sealed class FileListUiTests(ITestOutputHelper output)
         window.KeyPressQwerty(PhysicalKey.X, Command);
         WaitFor(page.LastAction);
         Assert.True(page.Rows.Single(r => r.Item.Name == "eins.txt").IsCut);
-        Assert.Contains("ausgeschnitten", page.Message.Text);
+        Assert.Contains("ausgeschnitten", page.Snackbar.Text);
         WaitFor(page.Navigate(target));
         page.FocusList();
         Settle(window);
         window.KeyPressQwerty(PhysicalKey.V, Command);
         WaitFor(page.LastAction);
         WaitFor(page.Loading);
-        Assert.True(server.Exists("Ziel/eins.txt"), page.Message.Text);
+        Assert.True(server.Exists("Ziel/eins.txt"), page.Message.Text ?? page.Snackbar.Text);
         Assert.Equal(["eins.txt"], Names(page));
         Assert.False(page.Rows[0].IsCut);
 
@@ -537,7 +778,7 @@ public sealed class FileListUiTests(ITestOutputHelper output)
             Assert.Equal(3, (await FilesService.LoadFolderAsync(sub.Id)).Listing.Items.Count);
             WaitFor(page.UploadPathsAsync([files[0]]), 60);
             WaitFor(page.UploadPathsAsync([files[0]]), 60);
-            Assert.Contains("Nummer", page.Message.Text); // the name was taken: the server gave a number
+            Assert.Contains("Nummer", page.Snackbar.Text); // the name was taken: the server gave a number
             var moved = page.Rows.Single(r => r.Item.Name == "e2e 1 (2).txt");
             var drag = FilesPage.RowsTransfer([moved.Item]);
             row = RowPoint(page, "Unterordner", window);
