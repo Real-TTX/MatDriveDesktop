@@ -159,7 +159,9 @@ internal static class SelfTest
                     Ensure(payload.Publisher.StartsWith("CN=", StringComparison.Ordinal) && Version.TryParse(payload.Version, out _), "certificate or version not read");
                 }
 
+#if WINDOWS
                 _ = new Core.Platform.Windows.WindowsShellPackageSystem().RegisteredVersion(payload?.Publisher ?? "CN=Matthias Schmoldt");
+#endif
                 return Task.FromResult(payload is null ? "not in this build" : $"{payload.Version}, {payload.Publisher}");
             });
         }
