@@ -86,6 +86,86 @@ cursor exists, else `{ "changed": false, … }` after the timeout. The server ch
 - `GET /api/v1/drive/info` (anonymous) → `{ "product": "MatDrive", "version", "deviceSignIn": true }` – lets the client tell a MatDrive from a MatCloud
   (a MatCloud answers `/api/v1/info` with its own shape; the client tries MatCloud first).
 
+## Sharing and versions (server)
+
+For "Freigeben" (in the app and in the Explorer/Finder context menu), "Im Browser öffnen" and "Versionen". Built in MatDrive (`MatDrive.Web`:
+`AppApiEndpoints.MapDriveAppSharing`, business layer `Services/Files/AppSharing.cs` over `ShareService`), so both hosts serve it: **MatDrive.Module 1.5.0**,
+MatCloud contract **1.34.0** (`DriveContract.Shares`, `Links`, `Link`, `People`, `Person`; `DriveShares`, `DriveLink`, `DriveLinkRequest`, `DriveSharePerson`,
+`DriveShareRequest`, `DriveShareRoleRequest`, `DriveShareRole`; `MatCloudClient.GetDriveSharesAsync`, `CreateDriveLinkAsync`, `ChangeDriveLinkAsync`,
+`DeleteDriveLinkAsync`, `ShareDriveItemAsync`, `ChangeDriveShareAsync`, `RemoveDriveShareAsync`). JSON camelCase, nulls left out, enums by name; errors are
+`{ "message", "field" }` in the language of the account (MatCloud: German).
+
+**Who may:** only items of the person's own drive (My Drive) outside the trash – anything else (another person's item, also one shared *with* the person, or an
+item in the trash) answers **404**, as the browser does. On MatCloud the sharing routes are for the devices of the app `drive` only: the office apps that are guests
+of the Drive (write, calc, show, sync, pdf) get **403** (they open and save, they do not share); other apps 403 as everywhere. A standalone MatDrive allows them for
+every app password. Every change is in MatDrive's activity, marked with the device (`… · PC-TERMINAL`; this holds for every route of the API now).
+
+### Sharing of an item
+
+`GET /api/v1/drive/items/{id}/shares` →
+
+```json
+{ "webUrl": "https://matcloud.info/Drive/drive/folder/12",
+  "links": [ { "id": 5, "url": "https://matcloud.info/Drive/l/4f9c…32 hex…", "hasPassword": true, "expiresAt": "2026-12-31T22:59:59+00:00",
+               "allowUpload": true, "allowDownload": true, "note": "Für Bert", "visits": 3, "downloads": 1, "createdAt": "2026-12-15T09:12:00+00:00" } ],
+  "people": [ { "id": 9, "email": "bert@example.com", "name": "Bert", "role": "Editor", "createdAt": "2026-12-15T09:13:00+00:00" } ],
+  "canShare": true }
+```
+
+- `webUrl`: the item in the browser (a folder opens in the explorer `…/drive/folder/{id}`, a file on its page `…/drive/item/{id}`); MatCloud: its public address +
+  `/Drive`, standalone: MatDrive's public address. `links` newest first, `people` by name. `canShare` is always true for the person's own items (kept for later).
+- The password of a link is never sent back (`hasPassword`). `expiresAt` null = always. `allowUpload` = a folder link that also takes files. `allowDownload` false =
+  the link shows and previews but offers no download. `note` is the person's own note (at most 200 characters).
+
+### Links
+
+- `POST /api/v1/drive/items/{id}/links` `{ "password"?, "removePassword": false, "expiresAt"?, "allowUpload": false, "allowDownload": true, "note"? }` → **201** the link.
+- `PUT /api/v1/drive/items/{id}/links/{linkId}` with the same body = **the whole state** of the link (send every field as it should be; `expiresAt` left out =
+  always): a `password` left out or null **keeps** the one there is, `removePassword: true` takes it away, a `password` sets a new one → 200 the link (same `url`).
+- `DELETE /api/v1/drive/items/{id}/links/{linkId}` → **204**; the address stops working at once.
+- 400 with `field`: `allowUpload` for a file, `expiresAt` in the past, `password` shorter than 6 characters; a body that is no JSON: 400 without field. A `linkId`
+  that is not this item's: 404. The browser's link page asks for the date as a day and stores the end of that day; the app sends an exact time (e.g. 23:59:59
+  local time of that day, in UTC).
+
+### People
+
+- `POST /api/v1/drive/items/{id}/people` `{ "email": "bert@example.com", "role": "Viewer" }` (role `Viewer` or `Editor`, default Viewer) → **201**
+  `{ "id", "email", "name", "role", "createdAt" }`. `id` names the sharing (not the person): use it for PUT and DELETE. The host finds exactly one person, never a
+  list: a standalone MatDrive by the exact e-mail address (case does not matter), **MatCloud by the exact sign-in name** (mostly the e-mail address – name the field
+  "E-Mail-Adresse oder Benutzername" on MatCloud). Errors: **404** `field: "email"` "Niemand hat ein Konto mit „…“." (nobody has it), **409** shared with them
+  already, **400** the person themselves or an empty address.
+- The person gets the browser's mail (who shared what, with the item's address) when the server sends mail (a standalone MatDrive with MatSMTP
+  configured; MatCloud's Drive module sends none today) and the person did not switch it off.
+- `PUT /api/v1/drive/items/{id}/people/{shareId}` `{ "role": "Editor" }` → 200 the person. `DELETE /api/v1/drive/items/{id}/people/{shareId}` → **204** (the
+  sharing ends; the item leaves "Geteilt mit mir" of that person).
+- A share holds for the item and everything below a folder; an Editor can save into the person's files (those versions name that person in `createdBy`).
+
+### The item: `webUrl`
+
+`GET /api/v1/drive/items/{id}` also answers `"webUrl"` (the lists do not): "Im Browser öffnen" of a file or folder. An item in the trash: a file still opens on its
+page, a folder leads to the trash (`…/drive/trash`). Without the field (an older server) the client opens the top of the drive in the browser.
+
+### Versions (checked, and what was added)
+
+`GET /api/v1/drive/items/{id}/versions` → `{ "itemId", "versions": [ … ] }`, newest first:
+
+```json
+{ "id": 4711, "number": 3, "size": 2048, "eTag": "\"4711\"", "sha256": "…", "createdAt": "2026-12-15T09:00:00+00:00", "source": "PC-TERMINAL", "app": "matdrive",
+  "isCurrent": true, "modifiedAt": "2026-12-15T09:04:10+00:00", "origin": "app", "createdBy": "Anna", "keepForever": false }
+```
+
+- As before: `eTag` = the version id in quotes (the same as `item.eTag` while it is current), `source` = the device that saved it (`X-Device-Name` / the MatCloud
+  device name) or `"Web"`, `app` = its app (null in the browser), `size` and `sha256` of exactly that version, `isCurrent`.
+- New (1.34.0): `modifiedAt` = when its bytes were written last – saves merged into one version (WebDAV, editors within minutes) keep `id`, `eTag`, `number` and
+  `createdAt` but change `size`, `sha256` and `modifiedAt`; `origin` = how it came: `upload` (browser), `app` (the API for apps), `webdav`, `office`, `editor`
+  (MatDrive's text editor), `restore`, `copy`; `createdBy` = the name of the person who saved it; `keepForever` = never thinned out (the browser sets it).
+- `GET …/versions/{versionId}/content` → the bytes of that version with `ETag` = its eTag and `Last-Modified` = its `modifiedAt` (ranges work) – "Version
+  öffnen/speichern unter". A version of a file in the trash is listed but its content answers 404 (restore the file first).
+- `POST …/versions/{versionId}/restore` → 200 the item: the old bytes become a **new** version (`origin: "restore"`, `source` = this device); restoring the
+  current version changes nothing. 507 when the space is full, 404 for a version of another file. The feed then reports the file with its new eTag, so the engine
+  downloads it like any remote change (no special case in the client).
+- Older versions are thinned out by the server after the days of its settings (except `keepForever`); the client never caches the list.
+
 ## Client architecture
 
 Avalonia 11.3 + **MatDesktop** (DESK, TRAY, SETUP rules of MatDesign), scaffolding (setup, updates, autostart, tray, self test, snapshots, CI) copied from
