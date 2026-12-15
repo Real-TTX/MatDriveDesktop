@@ -138,6 +138,12 @@
                 </StackPanel>
               </mat:MatSettingRow>
               <controls:InfoBar x:Name="OnDemandNote" Margin="0,8,0,0" />
+              <!-- Windows 11, "Im Explorer": MatDrive in the new context menu (ShellPackage; once with administrator rights) -->
+              <mat:MatSettingRow x:Name="ContextMenuRow" Title="Kontextmenü von Windows 11" IsVisible="False">
+                <Button x:Name="ContextMenuButton" Click="OnContextMenuClick">
+                  <controls:IconLabel Icon="shield" Text="Einrichten …" />
+                </Button>
+              </mat:MatSettingRow>
               <!-- the files opened in the app (every mode; "Nur in der App" the only way) -->
               <mat:MatSettingRow x:Name="CacheRow" Title="Zwischenspeicher der App">
                 <StackPanel Orientation="Horizontal" Spacing="8">

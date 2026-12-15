@@ -493,4 +493,121 @@ public sealed class FilesTests : IAsyncLifetime
         await AccountService.SignOutAsync();
         Assert.Empty(_data.Registry.Keys);
     }
+
+    // ---- Windows 11's new context menu (the sparse package) ----
+
+    private sealed class FakePackageSystem : IShellPackageSystem
+    {
+        public bool Trusted { get; set; }
+
+        public string? Version { get; set; }
+
+        public List<(string Package, string Folder)> Registered { get; } = [];
+
+        public int Removed { get; private set; }
+
+        public bool IsTrusted(byte[] certificate) => Trusted;
+
+        public string? RegisteredVersion(string publisher) => publisher == "CN=Matthias Schmoldt" ? Version : null;
+
+        public Task RegisterAsync(string packageFile, string externalFolder)
+        {
+            Registered.Add((packageFile, externalFolder));
+            Version = "0.1.42.0";
+            return Task.CompletedTask;
+        }
+
+        public Task RemoveAsync(string publisher)
+        {
+            Removed++;
+            Version = null;
+            return Task.CompletedTask;
+        }
+
+        public void Trust(byte[] certificate) => Trusted = true;
+    }
+
+    private FakePackageSystem UsePackage(bool trusted, string? registered = null)
+    {
+        var system = new FakePackageSystem { Trusted = trusted, Version = registered };
+        ShellPackage.SystemForTests = system;
+        ShellPackage.PayloadForTests = new ShellPayload([1, 2, 3], [4, 5], [6], "0.1.42.0", "CN=Matthias Schmoldt");
+        ShellPackage.ProgramFolderForTests = Path.Combine(_data.Folder, "program");
+        Directory.CreateDirectory(ShellPackage.ProgramFolderForTests);
+        return system;
+    }
+
+    [Fact]
+    public void Without_the_package_the_new_menu_is_not_there_and_the_classic_verbs_carry_the_folder_and_the_program_for_its_DLL()
+    {
+        // tests have no payload and never the real package manager
+        Assert.Equal(ShellPackageState.NotAvailable, ShellPackage.State());
+
+        var root = @"C:\Users\Anna\MatDrive\";
+        ShellIntegration.Apply(root);
+        Assert.True(ShellMenu.IsRegistered(_data.Registry, root, ShellIntegration.Executable));
+        Assert.Equal(@"C:\Users\Anna\MatDrive", _data.Registry.GetValue(ShellIntegration.ValuesKey, "Root"));
+        Assert.Equal(@"C:\Programme\MatDrive\MatDrive.exe", _data.Registry.GetValue(ShellIntegration.ValuesKey, "Executable"));
+        Assert.Null(ShellIntegration.PendingRegistration);
+
+        ShellIntegration.Apply(null);
+        Assert.Empty(_data.Registry.Keys);
+    }
+
+    [Fact]
+    public async Task A_trusted_certificate_registers_the_package_in_the_background_and_the_classic_verbs_go()
+    {
+        var system = UsePackage(trusted: true);
+        Assert.Equal(ShellPackageState.Ready, ShellPackage.State());
+
+        var root = @"C:\Users\Anna\MatDrive";
+        ShellIntegration.Apply(root);
+        await ShellIntegration.PendingRegistration!;
+
+        var (package, folder) = Assert.Single(system.Registered);
+        Assert.Equal(ShellPackage.ProgramFolderForTests, folder);
+        Assert.Equal(new byte[] { 4, 5 }, File.ReadAllBytes(package));
+        Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(Path.Combine(folder, ShellPackage.LibraryName)));
+        Assert.Equal(ShellPackageState.Registered, ShellPackage.State());
+        Assert.False(ShellMenu.IsRegistered(_data.Registry, root, ShellIntegration.Executable)); // not twice under "Weitere Optionen anzeigen"
+        Assert.Equal(root, _data.Registry.GetValue(ShellIntegration.ValuesKey, "Root"));
+
+        // registered and current: nothing more to do; an older version is replaced
+        ShellIntegration.Apply(root);
+        Assert.Single(system.Registered);
+        system.Version = "0.1.41.0";
+        Assert.Equal(ShellPackageState.Ready, ShellPackage.State());
+        Assert.True(await ShellPackage.EnsureRegisteredAsync());
+        Assert.Equal(2, system.Registered.Count);
+
+        // the sign-out: the values go (the DLL shows nothing without them), the package stays; the uninstall removes it
+        ShellIntegration.Unregister();
+        Assert.Empty(_data.Registry.Keys);
+        Assert.Equal(0, system.Removed);
+        ShellIntegration.RemoveAll();
+        Assert.Equal(1, system.Removed);
+    }
+
+    [Fact]
+    public async Task An_untrusted_certificate_keeps_the_classic_verbs_until_Einrichten_trusts_it_once()
+    {
+        var system = UsePackage(trusted: false);
+        var root = @"C:\Users\Anna\MatDrive";
+        ShellIntegration.Apply(root);
+        Assert.Equal(ShellPackageState.NeedsTrust, ShellPackage.State());
+        Assert.Null(ShellIntegration.PendingRegistration);
+        Assert.Empty(system.Registered);
+        Assert.True(ShellMenu.IsRegistered(_data.Registry, root, ShellIntegration.Executable));
+        Assert.False(await ShellPackage.EnsureRegisteredAsync()); // never without the trust
+
+        Assert.True(await ShellIntegration.EnableNewMenuAsync());
+        Assert.True(system.Trusted);
+        Assert.Single(system.Registered);
+        Assert.False(ShellMenu.IsRegistered(_data.Registry, root, ShellIntegration.Executable));
+
+        // the elevated start trusts exactly the certificate the program carries
+        system.Trusted = false;
+        Assert.Equal(0, ShellPackage.TrustElevated());
+        Assert.True(system.Trusted);
+    }
 }

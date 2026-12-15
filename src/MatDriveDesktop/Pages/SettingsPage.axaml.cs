@@ -9,6 +9,7 @@ using MatDriveDesktop.Controls;
 using MatDriveDesktop.Core.Business;
 using MatDriveDesktop.Core.Infrastructure;
 using MatDriveDesktop.Core.Models;
+using MatDriveDesktop.Core.Platform.Windows;
 using MatDriveDesktop.Core.Sync;
 using MatDriveDesktop.Dialogs;
 
@@ -237,6 +238,41 @@ public partial class SettingsPage : UserControl, IDrivePage
         CacheLimitChoice.SelectedIndex = Array.IndexOf(CacheLimits, (int)(limit >> 30)) is >= 0 and var index ? index : -1;
         CacheLimitChoice.IsEnabled = !locked;
         ClearCacheButton.IsEnabled = files is { Files.Count: > 0 };
+        LoadContextMenu(settings);
+    }
+
+    /// <summary>"Kontextmenü von Windows 11": only on Windows 11 in "Im Explorer" with a program that carries the package (ShellPackage).</summary>
+    private void LoadContextMenu(AppSettings settings)
+    {
+        var state = settings.Integration == IntegrationMode.Integrated ? ShellPackage.State() : ShellPackageState.NotAvailable;
+        ContextMenuRow.IsVisible = state != ShellPackageState.NotAvailable;
+        ContextMenuButton.IsVisible = state != ShellPackageState.Registered;
+        ContextMenuRow.Description = state switch
+        {
+            ShellPackageState.Registered => "MatDrive steht im Rechtsklick-Menü des Explorers: Freigeben, Link kopieren, Versionen und Im Browser öffnen.",
+            ShellPackageState.Ready => "Windows vertraut MatDrive schon. „Einrichten …“ trägt MatDrive ins Rechtsklick-Menü ein.",
+            _ => "Bisher steht MatDrive nur unter „Weitere Optionen anzeigen“. Damit es direkt im Rechtsklick-Menü steht, muss Windows dem Zertifikat von MatDrive " +
+                 "einmal vertrauen – dafür fragt Windows nach Administratorrechten.",
+        };
+    }
+
+    private async void OnContextMenuClick(object? sender, RoutedEventArgs e)
+    {
+        ContextMenuButton.IsEnabled = false;
+        IntegrationMessage.Hide();
+        var done = await ShellIntegration.EnableNewMenuAsync();
+        ContextMenuButton.IsEnabled = true;
+        if (done)
+        {
+            IntegrationMessage.Show("MatDrive steht jetzt im Rechtsklick-Menü des Explorers.", InfoSeverity.Success);
+        }
+        else
+        {
+            IntegrationMessage.Show("MatDrive konnte nicht ins Rechtsklick-Menü eingetragen werden. Ohne Administratorrechte bleibt es unter „Weitere Optionen anzeigen“.",
+                InfoSeverity.Warning);
+        }
+
+        Load();
     }
 
     /// <summary>

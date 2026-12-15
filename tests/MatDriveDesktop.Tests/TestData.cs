@@ -73,6 +73,11 @@ internal sealed class TestData : IDisposable
         FileProviderMode.ControlForTests = null;
         ShellIntegration.RegistryForTests = null;
         ShellIntegration.ExecutableForTests = null;
+        Core.Platform.Windows.ShellPackage.SystemForTests = null;
+        Core.Platform.Windows.ShellPackage.PayloadForTests = null;
+        Core.Platform.Windows.ShellPackage.ProgramFolderForTests = null;
+        ShellIntegration.PendingRegistration?.Wait(TimeSpan.FromSeconds(5));
+        ShellIntegration.PendingRegistration = null;
         FinderRequests.FolderForTests = null;
         Ui.CopiedForTests = null;
         Ui.PickFilesForTests = null;

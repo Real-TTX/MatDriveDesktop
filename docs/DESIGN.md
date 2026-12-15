@@ -520,6 +520,29 @@ only (the same version is not loaded twice), and opens it; **Speichern unter …
 every second in File Provider mode (`Business/FinderRequests`, dropped after 5 minutes) and handles whichever of the two comes first once. The plain-folder
 mode on macOS has no Finder entries (a Finder Sync extension would be needed – not built).
 
+### Windows 11's context menu (owner, 15.12.2026: "Ja, einbauen", signature "Selbst ausgestellt")
+
+The classic verbs stand only under "Weitere Optionen anzeigen": Windows 11's new menu takes commands only from a program with a **package identity**. So:
+
+- **`src/MatDriveShell/MatDriveShell.dll`** (C++, static CRT, ~130 KB): an `IExplorerCommand` "MatDrive" with sub-commands Freigeben …, Link kopieren,
+  Versionen … (files only), Im Browser öffnen – shown for ONE item below the folder in `HKCU\Software\MatDrive\Shell\Root`, starting
+  `"<Executable>" --share "<path>"` … outside the package (`PROC_THREAD_ATTRIBUTE_DESKTOP_APP_POLICY` breakaway, so MatDrive never runs with its identity).
+- **A sparse package** (`package/AppxManifest.xml`, name `MatDrive.Desktop`, `uap10:AllowExternalContent`): only the manifest and pictures; its files are the
+  program folder (`%LOCALAPPDATA%\Programs\MatDrive`, the external location): `desktop4:FileExplorerContextMenus` for `*` and `Directory`, the DLL as a
+  `com:SurrogateServer` class. `build.ps1` builds DLL and `.msix` on the runner (`shell.yml` alone, `desktop.yml` for the setup).
+- **The signature:** MatDrive's own self-signed certificate `CN=Matthias Schmoldt` (= the package's Publisher), 10 years. The owner made it once with
+  `new-signing-certificate.ps1` (backup with the key in `%USERPROFILE%\.matdrive-signing`, the key for CI in the secrets `MATDRIVE_SIGNING_PFX` /
+  `MATDRIVE_SIGNING_PASSWORD`, the public part `src/MatDriveShell/MatDrive.cer` in the repository). Without the certificate or the secrets (pull requests) the
+  program carries no payload and keeps the classic menu.
+- **Trust, once per computer:** Einstellungen › Einbindung › "Kontextmenü von Windows 11" › **Einrichten …** starts `MatDrive.exe --trust-certificate`
+  elevated (UAC), which adds exactly the certificate the program carries to `LocalMachine\TrustedPeople` – nothing of the command line goes in. Whoever has
+  the key can sign packages such a computer accepts: the key never leaves the backup and the secrets.
+- **Registration** (`Platform/Windows/ShellPackage`): trusted and not registered in this version → `PackageManager.AddPackageByUriAsync` with the program
+  folder as `ExternalLocationUri` (after `MatDriveShell.dll` is written there; a DLL Explorer still holds is written at the next start). `ShellIntegration.Apply`
+  does it in the background whenever the menu is applied; registered → the classic verbs go. Sign-out / another mode: the values go (the DLL shows nothing);
+  the uninstall removes the package. The trust stays (removing it needs administrator rights again).
+- Windows 10 and builds without the payload: the classic verbs only.
+
 ## Releases and the launcher
 
 - CI (`.github/workflows/desktop.yml`, from ThixGlide): Windows setup + tests on every push to dev/main, releases `release-channel` (main) / `nightly-channel`

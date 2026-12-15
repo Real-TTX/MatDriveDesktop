@@ -141,7 +141,16 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
   Windows: `Platform/Windows/ShellMenu` writes classic verbs (`HKCU\Software\Classes\*\shell\MatDrive` and `Directory\shell\MatDrive`, a cascading menu,
   `AppliesTo` = `System.ItemPathDisplay:~<"<folder>\"`) through `IClassesRegistry`; `Business/ShellIntegration` registers it from `SyncService.Start` (Windows +
   Integrated + engine), removes it in other modes, at sign-out and uninstall (tests: `ShellIntegration.RegistryForTests` = `FakeRegistry`; never the real registry;
-  a run with `MATDRIVE_DATA_DIR` skips it). `MatSingleInstance.SecondStart` hands the arguments to `App.HandleCommandAsync`, which finds the item by its path
+  a run with `MATDRIVE_DATA_DIR` skips it). **Windows 11's new menu** (docs/DESIGN.md "Windows 11's context menu"): `src/MatDriveShell` = `MatDriveShell.dll`
+  (C++, an `IExplorerCommand` with the same four commands, reading `HKCU\Software\MatDrive\Shell` `Root`/`Executable`, written by `ShellIntegration`) + a sparse
+  package (`package/AppxManifest.xml`, `desktop4:FileExplorerContextMenus`, a surrogate COM server, files in the program folder), built by `build.ps1` (MSVC +
+  makeappx: only on the runner) and signed in `desktop.yml` with MatDrive's self-signed certificate (`MatDrive.cer` in the repo; key in the secrets
+  `MATDRIVE_SIGNING_PFX`/`_PASSWORD`, made once by the owner with `new-signing-certificate.ps1`, backup in `%USERPROFILE%\.matdrive-signing`), embedded as
+  `ShellPayload.*` resources of the Core. `Platform/Windows/ShellPackage` (`IShellPackageSystem`: LocalMachine\TrustedPeople + `PackageManager`; tests: a fake):
+  `State()` NotAvailable / NeedsTrust / Ready / Registered; Einstellungen › Einbindung "Kontextmenü von Windows 11" › Einrichten … = `ShellIntegration.EnableNewMenuAsync`
+  (UAC: `MatDrive.exe --trust-certificate` adds exactly the carried certificate, then the package is registered with the program folder as external location);
+  trusted → `Apply` registers it in the background; registered → the classic verbs go (else twice under "Weitere Optionen anzeigen"); sign-out removes the values,
+  the uninstall the package too (`ShellIntegration.RemoveAll`). `MatSingleInstance.SecondStart` hands the arguments to `App.HandleCommandAsync`, which finds the item by its path
   (`SyncService.ItemAt` → `StateDb.FindBaseByPath`) and opens the dialog / copies the link with a notification / opens the browser. macOS: the extension's
   `FinderActions.swift` writes `requests/<id>.json` into the app group container and opens `matdrive://…` (`CFBundleURLTypes` from the mac scripts); the app
   handles the address (`IActivatableLifetime`, `ProtocolActivatedEventArgs`) or the file (`Business/FinderRequests`, polled every second in File Provider mode),

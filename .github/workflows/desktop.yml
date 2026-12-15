@@ -22,6 +22,7 @@ on:
     paths:
       - 'src/MatDriveDesktop/**'
       - 'src/MatDriveDesktop.Core/**'
+      - 'src/MatDriveShell/**'
       - 'tests/MatDriveDesktop.Tests/**'
       - 'branding/**'
       - 'scripts/package-macos.sh'
@@ -33,6 +34,7 @@ on:
     paths:
       - 'src/MatDriveDesktop/**'
       - 'src/MatDriveDesktop.Core/**'
+      - 'src/MatDriveShell/**'
       - 'tests/MatDriveDesktop.Tests/**'
       - 'branding/**'
       - 'scripts/package-macos.sh'
@@ -117,6 +119,41 @@ jobs:
         run: dotnet test tests/MatDriveDesktop.Tests/MatDriveDesktop.Tests.csproj -c Release --no-build --logger GitHubActions
         env:
           MATDRIVE_SCREENSHOTS: ${{ github.workspace }}/screenshots
+
+      # Windows 11's context menu (src/MatDriveShell, docs/DESIGN.md): the DLL and the sparse package, signed with MatDrive's own certificate, go into
+      # MatDrive.exe (ShellPayload). Only when the certificate's public part is in the repository and the secrets are there (not in pull requests):
+      # otherwise the program has the classic menu only.
+      - name: Windows 11 context menu (build, sign, embed)
+        shell: pwsh
+        env:
+          SIGNING_PFX: ${{ secrets.MATDRIVE_SIGNING_PFX }}
+          SIGNING_PASSWORD: ${{ secrets.MATDRIVE_SIGNING_PASSWORD }}
+        run: |
+          $cer = 'src/MatDriveShell/MatDrive.cer'
+          if (-not (Test-Path $cer) -or -not $env:SIGNING_PFX) {
+            Write-Host 'no certificate or no signing secrets: the classic menu only'
+            exit 0
+          }
+          $parsed = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Resolve-Path $cer).Path)
+          $version = "${{ needs.version.outputs.build }}" -as [int]
+          $packageVersion = "0.1.$version.0"
+          ./src/MatDriveShell/build.ps1 -Version $packageVersion -Publisher $parsed.Subject -Out artifacts/shell
+          $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGNING_PFX))
+          try {
+            $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+            $signtool = Get-ChildItem $kits -Directory | Where-Object { $_.Name -match '^10\.' -and (Test-Path (Join-Path $_.FullName 'x64\signtool.exe')) } |
+              Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1 | ForEach-Object { Join-Path $_.FullName 'x64\signtool.exe' }
+            & $signtool sign /q /fd SHA256 /f $pfx /p $env:SIGNING_PASSWORD artifacts/shell/MatDriveShell.msix
+            if ($LASTEXITCODE -ne 0) { throw "signtool failed ($LASTEXITCODE)" }
+          } finally {
+            Remove-Item $pfx -Force
+          }
+          $payload = 'src/MatDriveDesktop.Core/ShellPayload'
+          New-Item -ItemType Directory -Force $payload | Out-Null
+          Copy-Item artifacts/shell/MatDriveShell.dll, artifacts/shell/MatDriveShell.msix, $cer $payload
+          Set-Content -NoNewline -Encoding ascii (Join-Path $payload 'version.txt') $packageVersion
+          Get-ChildItem $payload | ForEach-Object { '{0}  {1:N0} bytes' -f $_.Name, $_.Length }
 
       - name: Publish (win-x64, self-contained single file)
         run: dotnet publish src/MatDriveDesktop/MatDriveDesktop.csproj -c Release -r win-x64 -o publish ${{ needs.version.outputs.props }}

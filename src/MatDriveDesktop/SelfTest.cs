@@ -147,6 +147,23 @@ internal static class SelfTest
             return Task.FromResult("");
         });
 
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
+        {
+            // Windows 11's context menu: what CI put into the program (none in a build without the signing secrets) and the package manager after trimming (read only)
+            await Check("Windows 11 context menu (payload, package manager)", () =>
+            {
+                var payload = Core.Platform.Windows.ShellPayload.FromAssembly();
+                if (payload is not null)
+                {
+                    Ensure(payload.Library.Length > 10_000 && payload.Package.Length > 1_000, "the DLL or the package is missing");
+                    Ensure(payload.Publisher.StartsWith("CN=", StringComparison.Ordinal) && Version.TryParse(payload.Version, out _), "certificate or version not read");
+                }
+
+                _ = new Core.Platform.Windows.WindowsShellPackageSystem().RegisteredVersion(payload?.Publisher ?? "CN=Matthias Schmoldt");
+                return Task.FromResult(payload is null ? "not in this build" : $"{payload.Version}, {payload.Publisher}");
+            });
+        }
+
         if (OperatingSystem.IsWindows())
         {
             await Check("Explorer context menu (registry of the user, a key of the self test)", () =>

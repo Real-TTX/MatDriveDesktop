@@ -23,6 +23,12 @@ internal static class Program
                 Path.Combine(Path.GetTempPath(), isSnapshot ? "matdrive-snapshot" : "matdrive-self-test", Guid.NewGuid().ToString("N")));
         }
 
+        // Started elevated by "Einrichten …" (Windows 11's context menu): trusts the certificate this program carries, then ends – no window, no single instance.
+        if (OperatingSystem.IsWindows() && args.Contains(Core.Platform.Windows.ShellPackage.TrustArgument))
+        {
+            return Core.Platform.Windows.ShellPackage.TrustElevated();
+        }
+
         // The snapshots draw the windows headless: no screen, no tray, no shortcut, no single-instance check.
         if (isSnapshot)
         {

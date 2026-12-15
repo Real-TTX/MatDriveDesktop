@@ -5,6 +5,8 @@ publish/
 artifacts/
 TestResults/
 *.log
+# put in by CI (desktop.yml): Windows 11's context menu
+src/MatDriveDesktop.Core/ShellPayload/
 
 # IDE / OS
 .vs/

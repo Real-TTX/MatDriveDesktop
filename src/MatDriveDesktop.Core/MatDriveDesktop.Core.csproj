@@ -21,6 +21,9 @@
   <ItemGroup>
     <!-- What the setup offers (SETUP-08): read by InstallerOptions, published in the update manifest by CI -->
     <EmbeddedResource Include="installer.json" LogicalName="installer.json" />
+    <!-- Windows 11's context menu (ShellPackage): CI puts MatDriveShell.dll, the signed MatDriveShell.msix, MatDrive.cer and version.txt here (desktop.yml);
+         a build without them has the classic menu only -->
+    <EmbeddedResource Include="ShellPayload\*" LogicalName="ShellPayload.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

@@ -113,7 +113,7 @@ public static class InstallService
         log("Autostart entfernt");
 
         FilesOnDemand.ReleaseAll(log); // the cloud folder (files on demand) is unregistered; the folder stays with what is on this computer
-        ShellIntegration.Unregister();
+        ShellIntegration.RemoveAll(); // the classic verbs, the values of the new menu and MatDrive's package
         log("Einträge im Kontextmenü des Explorers entfernt");
 
         DeleteFile(StartMenuShortcut);
