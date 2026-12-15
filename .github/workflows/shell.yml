@@ -1,0 +1,38 @@
+name: shell
+
+# Builds MatDrive's entry in Windows 11's context menu on its own: MatDriveShell.dll (MSVC) and the sparse package MatDriveShell.msix (makeappx),
+# from src/MatDriveShell/build.ps1. The artifact "MatDriveShell" is for checking; desktop.yml takes the same script into the setup.
+
+on:
+  push:
+    paths:
+      - 'src/MatDriveShell/**'
+      - '.github/workflows/shell.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shell:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the DLL and the package
+        shell: pwsh
+        run: ./src/MatDriveShell/build.ps1 -Version "0.1.${{ github.run_number }}.0" -Out artifacts/shell
+
+      - name: Exports of the DLL
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && dumpbin /nologo /exports artifacts\shell\MatDriveShell.dll"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MatDriveShell
+          path: |
+            artifacts/shell/MatDriveShell.dll
+            artifacts/shell/MatDriveShell.msix
+            artifacts/shell/package/AppxManifest.xml

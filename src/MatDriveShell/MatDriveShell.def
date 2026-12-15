@@ -1,0 +1,4 @@
+LIBRARY MatDriveShell
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
