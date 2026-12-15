@@ -335,7 +335,7 @@ public sealed class AppFiles : IAsyncDisposable
     /// A file of this computer into a folder of the server (null: the top) under its name; a name that is taken gets a number ("Bericht (2).pdf"). Answers the new
     /// item.
     /// </summary>
-    public async Task<DriveItem> UploadNewAsync(string localFile, long? folderId, CancellationToken ct)
+    public async Task<DriveItem> UploadNewAsync(string localFile, long? folderId, CancellationToken ct, IProgress<long>? progress = null)
     {
         if (!File.Exists(localFile))
         {
@@ -348,8 +348,9 @@ public sealed class AppFiles : IAsyncDisposable
             throw new BusinessException(problem);
         }
 
-        var item = await Call(() => SendAsync(localFile, null, null, folderId, name, DriveNameConflict.Rename, ct), ct).ConfigureAwait(false);
-        AddActivity(ActivityKind.Uploaded, item.Name, "Hochgeladen");
+        var item = await Call(() => SendAsync(localFile, null, null, folderId, name, DriveNameConflict.Rename, ct, progress), ct).ConfigureAwait(false);
+        var renamed = !string.Equals(item.Name, SyncPath.Normalize(name), StringComparison.Ordinal);
+        AddActivity(ActivityKind.Uploaded, item.Name, renamed ? $"Hochgeladen – „{name}“ gab es dort schon, darum heißt sie „{item.Name}“" : "Hochgeladen");
         return item;
     }
 
@@ -894,6 +895,14 @@ public sealed class AppFiles : IAsyncDisposable
         {
             SaveIndex();
         }
+    }
+
+    /// <summary>Whether <see cref="OpenAsync(DriveItem, CancellationToken)"/> of this version needs no download (its copy is in the cache, the same bytes or changed here).</summary>
+    public bool IsCached(DriveItem item)
+    {
+        var cached = FindByItem(item.Id);
+        return cached is not null && File.Exists(FullPath(cached))
+               && (IsChangedHere(cached) || cached.State != CachedFileState.InSync || string.Equals(cached.Sha256, item.Sha256, StringComparison.OrdinalIgnoreCase));
     }
 
     private CachedFile? FindByItem(long itemId)

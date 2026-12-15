@@ -407,10 +407,57 @@ kinds of server). Every check is `Business/FilesService`'s; the UI only shows.
   away), **Neuer Ordner**, **Freigeben …**, **Link kopieren** (the first link, or a plain new one; "Link kopiert"), **Versionen …**, **Mehr** (Herunterladen …,
   Umbenennen, Verschieben … – a folder picker of the server –, Stern / Stern entfernen, Im Ordner zeigen, Im Browser öffnen – `webUrl` of `GET /items/{id}`, an
   older server: the top of the drive), **In den Papierkorb** (asked first). The Papierkorb view: **Wiederherstellen**, **Endgültig löschen** (asked first: no way
-  back). The right-click menu has the same entries. Keys: Enter opens, F2 renames, Entf → trash (in the trash: delete for good), Strg/⌘+C copies the link,
-  Rücktaste / Alt+↑ goes up, Strg/⌘+Umschalt+N makes a folder.
+  back). The right-click menu has the same entries (and Ausschneiden / Einfügen). Keys: Enter or a double click opens (a folder: into it), F2 renames in the row,
+  Entf → trash (in the trash: delete for good), Strg/⌘+A selects all, Strg/⌘+C copies the link, Strg/⌘+X / Strg/⌘+V move, Rücktaste / Alt+↑ goes up, Alt+← / →
+  and the mouse's side buttons go back / forward, Strg/⌘+Umschalt+N makes a folder, letters jump to a name.
 - Names are checked here (`FilesService.CheckName`: empty, `NameRules`), 409 stands at the name. The list follows the feed (folder modes) and the cache's uploads
   (`SyncService.ActivityAdded`, after 1.5 s) and every own action.
+
+### A smooth explorer: the list, drag & drop, keys (owner, 15.12.2026: "Den FileExplorer in der Anwendung etwas flüssiger machen, Drag and Drop etc."; as built)
+
+- **The list** is `Controls/FileList` (the look of `DataTable`, which Aktivität and the dialogs keep): a `ListBox` with a `VirtualizingStackPanel` and a recycling
+  template (`FileRowView` follows its row) – **no pages**, only the rows in view are realized (5,001 rows: 8 containers; `FileListUiTests`). A row is a `FileRow` per
+  item id while the folder is shown: a fresh listing changes the rows **in place** (`FileList.SetRows`: removes and inserts, the same objects – the selection, the
+  focus and the scroll position stay; another order refills with the same objects and restores both). The headers **Name**, **Geändert**, **Größe** sort (folders
+  always first; a second click turns the direction; the sort of the toolbar follows – `FileListRules.Sort`, `FileSort`); Zuletzt / Papierkorb keep the server's order
+  until a header is clicked.
+- **Stale-while-revalidate** (`Business/FolderCache`, `FilesService.LoadFolderAsync` / `CachedFolder`): every folder fetched in this session is kept in memory per
+  account (at most 300, the oldest used go first; cleared at sign-out) with where its items are (`FolderView.States` – "Hier" is computed in the same background
+  step as the listing). Opening a folder seen before shows it **at once** and fetches it again in the background; the list is never blanked – a thin progress line
+  under the header (`FileList.IsLoading`); only a folder never seen says "Lädt …" (its path "Meine Ablage › …" until it is there). Own actions invalidate the
+  folders they touch (`FilesService`: new folder, rename – the row is updated at once –, move – source and target –, copy, trash, restore = all, upload, restored
+  version); the feed and the engine invalidate every folder (`SyncService.ActivityAdded`). After a folder is shown its subfolders are **prefetched**
+  (`FilesService.PrefetchAsync`: at most 40, one after another, only the first page of 500, skipped when fetched in the last minute, cancelled when the folder
+  changes) – a double click into one is instant.
+- **Back / forward** (`NavigationHistory`, the buttons ‹ › ↑ left of the path; Alt+← / →, the mouse's XButton1/2, Rücktaste = up) keep each folder's scroll
+  position and selected row. **Type-ahead** (`FileListRules.TypeAhead`): letters typed within a second jump to the first name starting with them; the same letter
+  again goes on to the next one.
+- **Drag & drop in** (files AND folders of the computer): onto the list → into the folder shown (the accent's frame around the list), onto a **folder row** → into
+  it (the row in the accent), onto a **crumb** of the path → into that folder; a pill says "Hier ablegen: in „Projekte“ hochladen" (outside "Meine Ablage": why
+  not). The upload is planned first (`FilesService.PlanUpload`: files with their folders, ignored names left out, the bytes) and run by
+  `FilesService.UploadAsync(plan, …, progress, uploaded, ct)`: the **strip** above the list says "Lädt hoch nach „X“: Datei 3 von 12 – „Plan.pdf“", the bytes,
+  a bar and **Abbrechen** (what is up stays); each new item shows as a row as soon as it is there; a taken name gets a number from the server
+  (`onConflict=Rename`) – the activity says "Hochgeladen – „x.txt“ gab es dort schon, darum heißt sie „x (2).txt“", the message counts them. One upload after
+  another. Strg/⌘+V of files copied in Explorer / Finder uploads them the same way.
+- **Drag & drop inside the app:** rows dragged onto a folder row or a crumb are **moved** (`FilesService.MoveAsync`), with Strg (Windows) / ⌥ (macOS) **copied**
+  (`FilesService.CopyAsync` → `POST /items/{id}/copy`, contract 1.34.0: its own name there, a number when taken). A folder never into itself or below itself
+  (`FileListRules.DropProblem`): the forbidden cursor (`DragDropEffects.None`) and the pill in the danger colours says why; the folder they are in already says
+  "Schon in „X“". A ghost "3 Elemente" follows the pointer inside the window. After a move the message offers **Rückgängig** (`FilesService.MoveBackAsync`).
+  A press on a row of a selection keeps the selection (a click without moving selects the row alone on release). Strg/⌘+X fades the rows, Strg/⌘+V in another
+  folder moves them (the names go to the clipboard, so a later copy in Explorer wins), Esc forgets the cut.
+- **Drag & drop out** (to Explorer, Finder, the desktop; `FilesService.PrepareExportAsync` before the drag starts, a wait cursor meanwhile): in the folder modes an
+  item that is here is handed over as its own file or folder; otherwise a file comes from the app's cache (`AppFiles.OpenAsync`, no download when the cache has
+  that version) and a folder is downloaded with everything in it into `<data>/cache/export/<time>/` (beside the accounts' caches, never watched; older than a day
+  removed). More than **200 MB** to download: the rows still move inside the app, and a drop outside says "Zum Herausziehen zu groß … – nutze „Herunterladen …“".
+  The drag carries the files (`DataTransferItem.CreateFile`), the rows (`matdrive-rows`: account + ids) and on Windows `Preferred DropEffect = Copy`, so
+  Explorer copies by default and never moves a file out of the MatDrive folder or the cache by accident (Shift still moves, as in Explorer). Avalonia 11.3 has no
+  delay-rendered (virtual) files – hence the download before the drag; letting go while it is prepared starts no drag. macOS: the same `NSPasteboard` file URLs
+  through Avalonia (docs/MACOS-CHECKS.md).
+- **Rename in place** (F2, "Umbenennen"): the name becomes a box in its row with the part before the extension selected; Enter saves (`FilesService.RenameAsync`;
+  an error stands under the box, which stays), Esc cancels, clicking elsewhere saves a changed name. The focus goes back to the list after every action.
+- The **empty folder** shows an upload icon and "Dieser Ordner ist leer. Ziehe Dateien oder Ordner hierher – oder nutze „Hochladen“."
+- Measured (`FileListUiTests`, headless, this PC): 5,001 rows shown 90–110 ms after the listing arrived, a refresh in place 46–52 ms, 8 row containers realized
+  at the top and after scrolling to row ~1,200.
 
 ### "Freigeben …" (`Dialogs/ShareDialog`, MatDesktop's dialog chrome)
 

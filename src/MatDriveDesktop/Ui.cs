@@ -157,6 +157,33 @@ internal static class Ui
     /// <summary>The text copied last (tests read it: the clipboard of the headless platform keeps nothing).</summary>
     internal static string? CopiedForTests { get; set; }
 
+    /// <summary>Tests: the files on the system's clipboard (null: the real clipboard).</summary>
+    internal static Func<IReadOnlyList<string>>? ClipboardFilesForTests { get; set; }
+
+    /// <summary>The files and folders of this computer on the system's clipboard (copied in Explorer / Finder); empty when there are none.</summary>
+    public static async Task<IReadOnlyList<string>> ClipboardFilesAsync(Control control)
+    {
+        if (ClipboardFilesForTests is { } files)
+        {
+            return files();
+        }
+
+        if (TopLevel.GetTopLevel(control)?.Clipboard is not { } clipboard)
+        {
+            return [];
+        }
+
+        try
+        {
+            var items = await Avalonia.Input.Platform.ClipboardExtensions.TryGetFilesAsync(clipboard);
+            return items?.Select(f => f.TryGetLocalPath()).OfType<string>().ToList() ?? [];
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or System.Runtime.InteropServices.COMException or NotSupportedException)
+        {
+            return [];
+        }
+    }
+
     /// <summary>Tests: the files "Hochladen" would pick (null: the system's picker).</summary>
     internal static Func<IReadOnlyList<string>>? PickFilesForTests { get; set; }
 

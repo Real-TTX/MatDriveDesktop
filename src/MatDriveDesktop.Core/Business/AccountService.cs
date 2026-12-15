@@ -270,6 +270,7 @@ public static class AccountService
         FilesOnDemand.Release(account); // Windows: the cloud folder becomes a plain folder (what was only online goes, the rest stays)
         FileProviderMode.SignOut(account); // macOS with the File Provider: the domain and account.json go
         ShellIntegration.Unregister(); // Windows: MatDrive leaves the Explorer's context menu
+        FolderCache.Clear(); // the listings of the "Dateien" page belong to the account
         if (account.Kind == ServerKind.MatCloud && account.IsSignedIn && ReadSecret(account) is { } token)
         {
             try

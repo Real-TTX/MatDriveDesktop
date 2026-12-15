@@ -115,20 +115,45 @@ public sealed class FilesUiTests
         Assert.Contains("hochgeladen", page.Message.Text);
         Save(window, "Files-Folder");
 
-        // F2 renames (an error stays at the name), Entf asks and puts into the trash
+        // F2 renames in the row (Enter saves, an error stays at the row, the part before the extension is selected), Entf asks and puts into the trash
         page.SelectByName("Angebot.pdf");
         Settle(window);
         page.FocusList();
         Settle(window);
+        var renamedRow = page.Rows.Single(r => r.Item.Name == "Angebot.pdf");
         window.KeyPressQwerty(PhysicalKey.F2, RawInputModifiers.None);
-        var rename = WaitForDialog<InputDialog>(window);
-        rename.Box.Text = "Plan.txt";
-        WaitFor(rename.AcceptAsync());
-        Assert.NotNull(rename.Field.Error); // the name is taken
-        rename.Box.Text = "Angebot 2026.pdf";
-        WaitFor(rename.AcceptAsync());
         WaitFor(page.LastAction);
+        Settle(window);
+        var box = page.Table.RenameBox;
+        Assert.NotNull(box);
+        Assert.Same(renamedRow, page.Table.EditingRow);
+        Assert.Equal("Angebot", box.SelectedText);
+        box.Text = "Plan.txt";
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        WaitFor(page.LastAction);
+        Settle(window);
+        Assert.NotNull(page.Table.RenameError); // the name is taken: the box stays with the error
+        Assert.Same(renamedRow, page.Table.EditingRow);
+        box.Text = "Angebot 2026.pdf";
+        box.Focus();
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        WaitFor(page.LastAction);
+        Assert.Null(page.Table.EditingRow);
         Assert.True(server.Exists("Projekte/Angebot 2026.pdf"));
+        Assert.Same(renamedRow, page.Rows.Single(r => r.Item.Name == "Angebot 2026.pdf")); // the same row, changed in place
+
+        // Esc cancels an edit
+        page.SelectByName("Plan.txt");
+        page.FocusList();
+        Settle(window);
+        window.KeyPressQwerty(PhysicalKey.F2, RawInputModifiers.None);
+        WaitFor(page.LastAction);
+        Settle(window);
+        page.Table.RenameBox!.Text = "Anders.txt";
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        WaitFor(page.LastAction);
+        Assert.Null(page.Table.EditingRow);
+        Assert.True(server.Exists("Projekte/Plan.txt"));
         Assert.Equal("Angebot 2026.pdf", page.Rows.Single(r => r.Item.Id == server.IdOf("Projekte/Angebot 2026.pdf")).Item.Name);
 
         page.SelectByName("Angebot 2026.pdf");

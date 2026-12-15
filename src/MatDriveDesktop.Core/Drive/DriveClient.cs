@@ -93,6 +93,10 @@ public sealed class DriveClient : IDisposable
     public Task<DriveItem> MoveAsync(long id, long? parentId, CancellationToken ct)
         => SendAsync<DriveItem>(HttpMethod.Post, DriveContract.Move(id), JsonBody(new DriveMoveRequest(parentId)), null, RequestTimeout, ct);
 
+    /// <summary>A copy into <paramref name="parentId"/> (a folder with everything in it): it keeps its name there (a number when it is taken), "Kopie von …" in its own folder.</summary>
+    public Task<DriveItem> CopyAsync(long id, long? parentId, string? name, CancellationToken ct)
+        => SendAsync<DriveItem>(HttpMethod.Post, DriveContract.Copy(id), JsonBody(new DriveCopyRequest(parentId, name)), null, RequestTimeout, ct);
+
     public Task<DriveItem> TrashAsync(long id, CancellationToken ct)
         => SendAsync<DriveItem>(HttpMethod.Post, DriveContract.Trash(id), null, null, RequestTimeout, ct);
 

@@ -14,6 +14,11 @@ macOS cannot be run on the development PC; CI builds and tests it (macos-15-inte
 6. **Autostart:** Einstellungen › Allgemein › "Beim Anmelden starten" writes `~/Library/LaunchAgents/info.schmoldt.matdrive.desktop.plist` with `--autostart`;
    after a new sign-in MatDrive is in the menu bar only.
 7. **Update:** Einstellungen › Updates finds a newer nightly, installs it and MatDrive comes back in the menu bar.
+8. **Dateien – drag & drop (15.12.2026):** files and a folder dragged from Finder onto the list, onto a folder row (it lights up) and onto a crumb of the path go
+   into that folder (the strip: Datei n von m, Abbrechen); rows dragged onto a folder row move (⌥: copy, the pill says „Hierher kopieren“), a folder onto
+   itself shows the forbidden cursor; rows dragged out of the window onto the desktop / a Finder window arrive as **copies** (a file only online is downloaded
+   first – a short wait cursor –; check that Finder does not *move* a file out of `~/MatDrive` – if it does, the drag must offer copy only on macOS);
+   ⌘+X / ⌘+V move, ⌘+V after ⌘+C in Finder uploads; the side buttons of a mouse and ⌥+←/→ go back / forward.
 
 ## The signed build with the File Provider (`scripts/release-macos.sh` on mac-mini)
 

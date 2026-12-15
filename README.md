@@ -35,8 +35,12 @@ Menüleiste und gleicht im Hintergrund ab, wie Dropbox oder OneDrive.
 - **Dateien – alles in der App:** die Seite **Dateien** zeigt deinen Drive auf dem Server, Ordner für Ordner (auch was nicht auf diesem Computer liegt;
   in den Ordner-Arten steht bei jedem Element, ob es hier ist, nur online oder nicht ausgewählt), dazu die **Suche** im ganzen Drive und die Ansichten
   **Zuletzt**, **Mit Stern** und **Papierkorb** (Wiederherstellen, endgültig löschen). Öffnen (mit dem Programm, das das System dafür hat),
-  **Hochladen** – auch per Drag & Drop von Dateien und ganzen Ordnern auf die Seite –, Neuer Ordner, Umbenennen (F2), Verschieben, Stern, Herunterladen,
-  Im Ordner zeigen, Im Browser öffnen, In den Papierkorb (Entf) – über die Knöpfe und mit der rechten Maustaste. In „nur in der App“ ist sie die Startseite.
+  **Hochladen** – auch per Drag & Drop von Dateien und ganzen Ordnern auf die Liste, auf einen Ordner oder auf einen Teil des Pfads, mit Fortschritt und
+  „Abbrechen“ –, Neuer Ordner, Umbenennen direkt in der Zeile (F2), Verschieben (auch per Ziehen auf einen Ordner, mit „Rückgängig“; mit Strg bzw. ⌥ kopieren;
+  Strg/⌘+X und Strg/⌘+V), Stern, Herunterladen (auch per Ziehen in den Explorer, den Finder oder auf den Schreibtisch), Im Ordner zeigen, Im Browser öffnen,
+  In den Papierkorb (Entf) – über die Knöpfe und mit der rechten Maustaste. Die Liste ist flüssig auch mit Tausenden Dateien: ein schon gesehener Ordner steht
+  sofort da und wird im Hintergrund aufgefrischt, Unterordner werden vorab geladen, Zurück/Vor (Alt+←/→, Maustasten) behält die Stelle, Buchstaben springen zum
+  Namen, die Spaltenköpfe sortieren. In „nur in der App“ ist sie die Startseite.
 - **Freigeben:** ein **Link** für jeden, der ihn hat – mit Passwort, bis zu einem Tag, mit „Hochladen erlauben“ (Ordner) oder ohne Download, mit einer Notiz –,
   ändern, kopieren, löschen; oder an **Personen** mit Konto auf dem Server, als **Leser** oder **Bearbeiter** (MatCloud: E-Mail-Adresse oder Benutzername).
   **Link kopieren** legt beim ersten Mal einen einfachen Link an und kopiert ihn.
@@ -73,6 +77,8 @@ Menüleiste und gleicht im Hintergrund ab, wie Dropbox oder OneDrive.
 | Dateien | Freigeben: ein Link mit Passwort und Ablaufdatum |
 |---|---|
 | ![Der Drive auf dem Server: Ordner, wo jedes Element liegt, wer es wann geändert hat](docs/images/main-files-light.png) | ![Link, Passwort, gültig bis, Hochladen erlauben, Aufrufe](docs/images/dialog-share-light.png) |
+| Dateien: auf einen Ordner ziehen | Dateien: Hochladen mit Fortschritt |
+| ![Dateien vom Computer auf den Ordner „Projekte“ gezogen – er leuchtet, „Hier ablegen“](docs/images/main-files-drop-light.png) | ![Datei 3 von 8, die Bytes und Abbrechen](docs/images/main-files-upload-dark.png) |
 
 | Versionen | Freigeben: Personen |
 |---|---|

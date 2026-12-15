@@ -143,6 +143,7 @@ internal static class SelfTest
             Ensure(json.Contains("\"allowUpload\":true", StringComparison.Ordinal) && json.Contains("\"removePassword\":false", StringComparison.Ordinal), "link request not written");
             var person = JsonSerializer.Deserialize<DriveSharePerson>("""{"id":9,"email":"bert@example.com","name":"Bert","role":"Editor","createdAt":"2026-12-15T09:13:00+00:00"}""", DriveClient.Json);
             Ensure(person is { Role: DriveShareRole.Editor }, "role not read by name");
+            Ensure(JsonSerializer.Serialize(new DriveCopyRequest(7), DriveClient.Json).Contains("\"parentId\":7", StringComparison.Ordinal), "copy request not written");
             return Task.FromResult("");
         });
 
@@ -207,6 +208,8 @@ internal static class SelfTest
                 await window.FilesPage.Loading;
                 await Settle();
                 Ensure(window.FilesPage.Rows.Count > 0 && window.FilesPage.ShowsPresence, "the files of the sample drive not listed");
+                Ensure(window.FilesPage.Table.RealizedCount is > 0 and <= 60, "the list of the files is not virtualized");
+                Ensure(FilesService.CachedFolder(null) is not null, "the folder shown is not kept for the next visit");
                 var items = SampleDrive.Items();
                 var share = new Dialogs.ShareDialog(items.First(i => i.Id == SampleDrive.SharedFolderId));
                 share.Show();

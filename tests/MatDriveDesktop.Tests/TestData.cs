@@ -30,6 +30,8 @@ internal sealed class TestData : IDisposable
         AccountService.HandlerForTests = null;
         SyncService.RecycleBinForTests = new FolderRecycleBin(Path.Combine(Folder, "trash-of-the-app"));
         SyncService.SampleForSnapshots = null;
+        FilesService.ExportLimitForTests = null;
+        FolderCache.Clear(); // the listings of the page are kept per account: every test starts without them
         FilesOnDemand.DisabledForTests = true; // never a cloud sync root (CloudFilesTests registers one in a temp folder on purpose)
         FileProviderMode.ControlForTests = null; // never a real matdrive-fpctl (FileProviderTests use a fake)
         Registry = new FakeRegistry();
@@ -37,6 +39,7 @@ internal sealed class TestData : IDisposable
         ShellIntegration.ExecutableForTests = @"C:\Programme\MatDrive\MatDrive.exe";
         FinderRequests.FolderForTests = Path.Combine(Folder, "group-container", FinderRequests.FolderName);
         Ui.CopiedForTests = null;
+        Ui.ClipboardFilesForTests = () => []; // never the real clipboard
         Ui.PickFilesForTests = () => [];
         Ui.PickSaveFileForTests = _ => null;
         SyncService.FileProviderOptionsForTests = null;

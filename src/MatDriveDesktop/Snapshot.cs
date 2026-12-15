@@ -47,7 +47,7 @@ internal static class Snapshot
     private static readonly string[] ThemedPictures =
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
-        "main-overview", "main-files", "main-activity", "main-selection", "main-account", "main-folder", "main-settings", "main-about", "main-folded",
+        "main-overview", "main-files", "main-files-drop", "main-files-upload", "main-activity", "main-selection", "main-account", "main-folder", "main-settings", "main-about", "main-folded",
         "main-massdelete", "main-apponly", "main-apponly-settings", "main-signin", "main-signin-code", "main-setuprequired", "toast",
         "wizard-integration", "wizard-folder", "wizard-selection", "wizard-files", "wizard-summary", "wizard-summary-apponly",
         "dialog-share", "dialog-share-people", "dialog-versions",
@@ -230,6 +230,10 @@ internal static class Snapshot
 
             Settle(window, waitLonger: true);
             Save(window, folder, $"main-{name}-{theme}.png", report);
+            if (name == "files")
+            {
+                RenderFilesDragAndDrop(window, folder, theme, report);
+            }
         }
 
         window.ShowSettings(Pages.SettingsPage.AccountTab);
@@ -450,6 +454,33 @@ internal static class Snapshot
 
         Dispatcher.UIThread.RunJobs();
         topLevel.UpdateLayout();
+    }
+
+    /// <summary>
+    /// "Dateien" while files of the computer are dragged onto the folder row "Projekte" (the row in the accent, the words of the drop) and while they go up (the strip:
+    /// file 3 of 8, the bytes, Abbrechen).
+    /// </summary>
+    private static void RenderFilesDragAndDrop(MainWindow window, string folder, string theme, SnapshotReport report)
+    {
+        var page = window.FilesPage;
+        var projects = page.Rows.First(r => r.Item.Name == "Projekte");
+        page.Table.Select([]);
+        Settle(window);
+        page.Table.HighlightRow(projects);
+        page.Table.ShowDrop("Hier ablegen: in „Projekte“ hochladen");
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-files-drop-{theme}.png", report);
+        page.Table.HighlightRow(null);
+        page.Table.ShowDrop(null);
+
+        string[] names = ["Baustelle 01.jpg", "Baustelle 02.jpg", "Baustelle 03.jpg", "Baustelle 04.jpg", "Baustelle 05.jpg", "Rechnung Fliesen.pdf", "Notizen Bauleiter.docx", "Maße.xlsx"];
+        var plan = new UploadPlan(names.Select(n => new UploadEntry(Path.Combine("C:", "Fotos", n), [], 3_400_000)).ToList(), [], names.Length * 3_400_000L);
+        page.UploadProgress.Start(plan, "Meine Ablage");
+        page.UploadProgress.Report(new UploadProgress(3, names.Length, 2 * 3_400_000L + 1_250_000, plan.TotalBytes, names[2]));
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-files-upload-{theme}.png", report);
+        page.UploadProgress.Stop();
+        page.SelectByName("Haushaltsbuch 2026.xlsx");
     }
 
     private static void Save(TopLevel topLevel, string folder, string name, SnapshotReport report)

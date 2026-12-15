@@ -254,11 +254,19 @@ internal sealed class FakeDriveServer : HttpMessageHandler
             return await WaitAsync(query["cursor"], int.Parse(query["timeout"] ?? "55", CultureInfo.InvariantCulture), cancellationToken);
         }
 
+        if (method == "POST" && path.EndsWith("/files", StringComparison.Ordinal) && BeforeCreateFile is { } before)
+        {
+            await before(cancellationToken); // outside the lock: the test holds an upload while it looks at the page
+        }
+
         lock (_gate)
         {
             return Route(method, path, query, body, request);
         }
     }
+
+    /// <summary>Runs before a new file is taken (a test holds the upload in between).</summary>
+    public Func<CancellationToken, Task>? BeforeCreateFile { get; set; }
 
     private HttpResponseMessage Route(string method, string path, System.Collections.Specialized.NameValueCollection query, byte[] body, HttpRequestMessage request)
     {
@@ -284,6 +292,8 @@ internal sealed class FakeDriveServer : HttpMessageHandler
                 return RenameItem(long.Parse(id, CultureInfo.InvariantCulture), Read<DriveRenameRequest>(body).Name);
             case ("POST", ["items", var id, "move"]):
                 return MoveItem(long.Parse(id, CultureInfo.InvariantCulture), Read<DriveMoveRequest>(body).ParentId);
+            case ("POST", ["items", var id, "copy"]):
+                return CopyItem(long.Parse(id, CultureInfo.InvariantCulture), Read<DriveCopyRequest>(body));
             case ("POST", ["items", var id, "trash"]):
                 return TrashItem(long.Parse(id, CultureInfo.InvariantCulture));
             case ("POST", ["items", var id, "restore"]):
@@ -529,6 +539,48 @@ internal sealed class FakeDriveServer : HttpMessageHandler
         node.ParentId = parentId;
         Touch(node);
         return Json(ToItem(node));
+    }
+
+    /// <summary>A copy (a folder with everything in it): its own name in another folder (a number when taken), "Kopie von …" in its own folder; never into itself.</summary>
+    private HttpResponseMessage CopyItem(long id, DriveCopyRequest request)
+    {
+        if (Live(id) is not { } node || (request.ParentId is { } p && Live(p) is not { IsFolder: true }))
+        {
+            return NotFound();
+        }
+
+        for (var above = request.ParentId; above is { } a; above = _nodes[a].ParentId)
+        {
+            if (a == id)
+            {
+                return Conflict(HttpStatusCode.Conflict, "Ein Ordner kann nicht in sich selbst kopiert werden.", null);
+            }
+        }
+
+        var name = request.Name ?? (request.ParentId == node.ParentId ? $"Kopie von {node.Name}" : node.Name);
+        if (Sibling(request.ParentId, name) is not null)
+        {
+            name = FreeName(request.ParentId, name);
+        }
+
+        var copy = CopyNode(node, request.ParentId, name);
+        return Json(ToItem(copy), HttpStatusCode.Created);
+    }
+
+    private Node CopyNode(Node node, long? parentId, string name)
+    {
+        var copy = NewNode(parentId, name, node.IsFolder);
+        if (!node.IsFolder)
+        {
+            SetContent(copy, node.Content, "ANNA-PC", null, "copy");
+        }
+
+        foreach (var child in _nodes.Values.Where(n => n.ParentId == node.Id && !n.Trashed).ToList())
+        {
+            CopyNode(child, copy.Id, child.Name);
+        }
+
+        return copy;
     }
 
     private HttpResponseMessage TrashItem(long id)

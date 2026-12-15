@@ -12,6 +12,24 @@ namespace MatDriveDesktop.Core.Business;
 /// <summary>A folder of the server as the "Dateien" page shows it: the folders above it (from the top), the folder itself (null: the top of My Drive) and its items.</summary>
 public sealed record FolderListing(DriveItem? Folder, IReadOnlyList<DriveCrumb> Path, IReadOnlyList<DriveItem> Items);
 
+/// <summary>A file of an upload: its path on this computer, the folders it goes into below the target (from the folders dropped), its size.</summary>
+public sealed record UploadEntry(string LocalPath, IReadOnlyList<string> Folders, long Size);
+
+/// <summary>An upload before it starts (<see cref="FilesService.PlanUpload"/>): its files in order, the folders to make (parents first), the bytes.</summary>
+public sealed record UploadPlan(IReadOnlyList<UploadEntry> Files, IReadOnlyList<IReadOnlyList<string>> Folders, long TotalBytes);
+
+/// <summary>Where an upload is: file <see cref="FileNumber"/> of <see cref="FileCount"/> (<see cref="CurrentName"/>), bytes sent of all.</summary>
+public sealed record UploadProgress(int FileNumber, int FileCount, long BytesDone, long BytesTotal, string CurrentName);
+
+/// <summary>An item an upload made (a file, or a folder of the files dropped) in <see cref="FolderId"/>; <see cref="Renamed"/>: the name was taken, the server gave it a number.</summary>
+public sealed record UploadedFile(DriveItem Item, long? FolderId, string LocalName, bool Renamed);
+
+/// <summary>The end of an upload: how many files went up, how many of them got another name, whether it was cancelled.</summary>
+public sealed record UploadResult(int Files, int Renamed, bool Cancelled);
+
+/// <summary>What a drag out of the app hands to Explorer / Finder: full paths of files and folders on this computer; <see cref="DownloadedBytes"/> came from the server for it.</summary>
+public sealed record ExportResult(IReadOnlyList<string> Paths, long DownloadedBytes);
+
 /// <summary>What a link should be like ("Freigeben" › Link): the password (empty: none / keep), the last day it works (null: always), upload (folders), download, a note.</summary>
 public sealed record LinkOptions(string? Password = null, bool RemovePassword = false, DateTime? ExpiresOn = null, bool AllowUpload = false, bool AllowDownload = true, string? Note = null);
 
@@ -82,6 +100,64 @@ public static class FilesService
         return new FolderListing(folder, path, Ordered(items));
     }, ct, notFound: "Diesen Ordner gibt es auf dem Server nicht mehr.");
 
+    /// <summary>The folder as fetched last in this session (shown at once while it is fetched again), or null.</summary>
+    public static FolderView? CachedFolder(long? folderId) => FolderCache.Get(folderId);
+
+    /// <summary>
+    /// A folder fetched from the server with where its items are on this computer – both off the UI thread, in one step – and kept in <see cref="FolderCache"/>.
+    /// </summary>
+    public static async Task<FolderView> LoadFolderAsync(long? folderId, CancellationToken ct = default)
+    {
+        var listing = await ListAsync(folderId, ct).ConfigureAwait(false);
+        var states = await Task.Run(() => LocalStates(listing.Items), ct).ConfigureAwait(false);
+        var view = new FolderView(listing, states, IsComplete: true, AppClock.UtcNow);
+        FolderCache.Put(folderId, view);
+        return view;
+    }
+
+    /// <summary>How many subfolders of the folder shown are prefetched.</summary>
+    public const int PrefetchFolders = 40;
+
+    /// <summary>
+    /// Prefetches the first page of each subfolder of the folder shown (at most <see cref="PrefetchFolders"/>, one after another, skipping folders fetched in the last
+    /// minute), so that opening one shows its items at once. Errors are ignored (it is only a head start); <paramref name="ct"/> stops it when the folder changes.
+    /// </summary>
+    public static async Task<int> PrefetchAsync(IReadOnlyList<DriveItem> items, IReadOnlyList<DriveCrumb> path, CancellationToken ct = default)
+    {
+        var fetched = 0;
+        foreach (var folder in items.Where(i => i.Kind == DriveItemKind.Folder && !i.IsTrashed).Take(PrefetchFolders))
+        {
+            if (ct.IsCancellationRequested)
+            {
+                break;
+            }
+
+            if (FolderCache.IsFresh(folder.Id, TimeSpan.FromMinutes(1)))
+            {
+                continue;
+            }
+
+            try
+            {
+                var page = await Call(client => client.ListFolderAsync(folder.Id, 0, DriveContract.MaxPageSize, ct), ct).ConfigureAwait(false);
+                var children = FileListRules.FoldersFirst(page.Items.Where(i => !i.IsTrashed));
+                var states = LocalStates(children);
+                var listing = new FolderListing(folder, [.. path, new DriveCrumb(folder.Id, folder.Name)], children);
+                FolderCache.Put(folder.Id, new FolderView(listing, states, IsComplete: page.Items.Count >= page.Total, AppClock.UtcNow));
+                fetched++;
+            }
+            catch (Exception exception) when (exception is BusinessException or OperationCanceledException)
+            {
+                if (ct.IsCancellationRequested)
+                {
+                    break;
+                }
+            }
+        }
+
+        return fetched;
+    }
+
     /// <summary>Items whose name contains <paramref name="text"/>, anywhere in My Drive.</summary>
     public static Task<IReadOnlyList<DriveItem>> SearchAsync(string text, CancellationToken ct = default)
     {
@@ -118,7 +194,8 @@ public static class FilesService
     {
         var checkedName = CheckName(name);
         var folder = await Call(client => client.CreateFolderAsync(parentId, checkedName, ct), ct, conflictField: "name").ConfigureAwait(false);
-        Changed();
+        FolderCache.Upsert(parentId, folder);
+        Changed(parentId);
         return folder;
     }
 
@@ -132,7 +209,13 @@ public static class FilesService
         }
 
         var renamed = await Call(client => client.RenameAsync(item.Id, checkedName, ct), ct, conflictField: "name").ConfigureAwait(false);
-        Changed();
+        FolderCache.Upsert(item.ParentId, renamed);
+        if (renamed.Kind == DriveItemKind.Folder)
+        {
+            FolderCache.Remove(renamed.Id); // the path above its list changed
+        }
+
+        Changed(item.ParentId);
         return renamed;
     }
 
@@ -145,15 +228,75 @@ public static class FilesService
         }
 
         var moved = 0;
-        foreach (var item in items.Where(i => i.ParentId != targetFolderId))
+        try
         {
-            await Call(client => client.MoveAsync(item.Id, targetFolderId, ct), ct, notFound: $"„{item.Name}“ gibt es nicht mehr – oder der Zielordner fehlt.").ConfigureAwait(false);
-            moved++;
+            foreach (var item in items.Where(i => i.ParentId != targetFolderId))
+            {
+                await Call(client => client.MoveAsync(item.Id, targetFolderId, ct), ct, notFound: $"„{item.Name}“ gibt es nicht mehr – oder der Zielordner fehlt.")
+                    .ConfigureAwait(false);
+                moved++;
+            }
+        }
+        finally
+        {
+            foreach (var folder in items.Where(i => i.Kind == DriveItemKind.Folder))
+            {
+                FolderCache.Remove(folder.Id); // the path above its list changed
+            }
+
+            Changed([.. items.Select(i => i.ParentId), targetFolderId]);
         }
 
-        Changed();
         return moved;
     }
+
+    /// <summary>
+    /// "Rückgängig" of a move into <paramref name="movedTo"/>: every item back into the folder it came from (<see cref="DriveItem.ParentId"/> of <paramref name="before"/>,
+    /// the items as they were before the move).
+    /// </summary>
+    public static async Task<int> MoveBackAsync(IReadOnlyList<DriveItem> before, long? movedTo, CancellationToken ct = default)
+    {
+        var moved = 0;
+        foreach (var group in before.Where(i => i.ParentId != movedTo).GroupBy(i => i.ParentId))
+        {
+            var items = group.Select(i => i with { ParentId = movedTo }).ToList();
+            moved += await MoveAsync(items, group.Key, null, ct).ConfigureAwait(false);
+        }
+
+        return moved;
+    }
+
+    /// <summary>
+    /// A copy of each item in <paramref name="targetFolderId"/> (null: the top; Strg/⌥ while dragging): it keeps its name there, a taken name gets a number, a copy in
+    /// its own folder is "Kopie von …"; a folder with everything in it, never into itself or below it. Answers the copies.
+    /// </summary>
+    public static async Task<IReadOnlyList<DriveItem>> CopyAsync(IReadOnlyList<DriveItem> items, long? targetFolderId, IReadOnlyList<DriveCrumb> targetPath, CancellationToken ct = default)
+    {
+        if (FileListRules.DropProblem(items, targetFolderId, targetPath) is { } problem)
+        {
+            throw new BusinessException(problem.Replace("verschieben", "kopieren", StringComparison.Ordinal));
+        }
+
+        var copies = new List<DriveItem>();
+        try
+        {
+            foreach (var item in items)
+            {
+                copies.Add(await Call(client => client.CopyAsync(item.Id, targetFolderId, null, ct), ct, notFound: $"„{item.Name}“ gibt es nicht mehr – oder der Zielordner fehlt.")
+                    .ConfigureAwait(false));
+            }
+        }
+        finally
+        {
+            Changed(targetFolderId);
+        }
+
+        return copies;
+    }
+
+    /// <summary>Why the dragged items cannot be dropped into that folder (null: they can) – see <see cref="FileListRules.DropProblem"/>.</summary>
+    public static string? DropProblem(IReadOnlyList<DriveItem> items, long? targetFolderId, IReadOnlyList<DriveCrumb> targetPath) =>
+        FileListRules.DropProblem(items, targetFolderId, targetPath);
 
     /// <summary>"Stern" on or off.</summary>
     public static async Task SetStarAsync(IReadOnlyList<DriveItem> items, bool starred, CancellationToken ct = default)
@@ -171,23 +314,38 @@ public static class FilesService
     /// <summary>"In den Papierkorb" (with everything below a folder; on the server, the browser can restore it for <see cref="DriveContract.TrashDays"/> days).</summary>
     public static async Task TrashItemsAsync(IReadOnlyList<DriveItem> items, CancellationToken ct = default)
     {
-        foreach (var item in items)
+        try
         {
-            await Call(client => client.TrashAsync(item.Id, ct), ct).ConfigureAwait(false);
+            foreach (var item in items)
+            {
+                await Call(client => client.TrashAsync(item.Id, ct), ct).ConfigureAwait(false);
+                if (item.Kind == DriveItemKind.Folder)
+                {
+                    FolderCache.Remove(item.Id);
+                }
+            }
         }
-
-        Changed();
+        finally
+        {
+            Changed([.. items.Select(i => i.ParentId)]);
+        }
     }
 
     /// <summary>"Wiederherstellen" from the trash (back into its folder, or to the top when that is gone).</summary>
     public static async Task RestoreAsync(IReadOnlyList<DriveItem> items, CancellationToken ct = default)
     {
-        foreach (var item in items)
+        try
         {
-            await Call(client => client.RestoreAsync(item.Id, ct), ct).ConfigureAwait(false);
+            foreach (var item in items)
+            {
+                await Call(client => client.RestoreAsync(item.Id, ct), ct).ConfigureAwait(false);
+            }
         }
-
-        Changed();
+        finally
+        {
+            FolderCache.InvalidateAll(); // back into its folder, or to the top when that is gone
+            Changed();
+        }
     }
 
     /// <summary>"Endgültig löschen" – only items in the trash (the UI asked before: there is no way back).</summary>
@@ -212,53 +370,123 @@ public static class FilesService
     /// "Hochladen" (the button and drag &amp; drop): files and folders of this computer into <paramref name="folderId"/> (null: the top); a taken file name gets a number,
     /// a folder that is there already takes the files. Answers how many files went up.
     /// </summary>
-    public static async Task<int> UploadAsync(IReadOnlyList<string> paths, long? folderId, CancellationToken ct = default)
+    public static async Task<int> UploadAsync(IReadOnlyList<string> paths, long? folderId, CancellationToken ct = default) =>
+        (await UploadAsync(PlanUpload(paths), folderId, null, null, ct).ConfigureAwait(false)).Files;
+
+    /// <summary>
+    /// What an upload of <paramref name="paths"/> (files and folders of this computer) means: every file with the folders it goes into (relative to the target), in
+    /// order, ignored names left out (<see cref="IgnoreRules"/>), and the bytes – so the page can say "Datei 3 von 120" before the first byte.
+    /// </summary>
+    public static UploadPlan PlanUpload(IReadOnlyList<string> paths)
     {
-        var files = SyncService.Files ?? throw new BusinessException("Hochladen geht, sobald MatDrive angemeldet und eingerichtet ist.");
-        var count = 0;
+        var files = new List<UploadEntry>();
+        var folders = new List<IReadOnlyList<string>>();
         foreach (var path in paths)
         {
-            count += await UploadOneAsync(files, path, folderId, ct).ConfigureAwait(false);
+            Add(path, []);
         }
 
-        Changed();
-        return count;
-    }
+        return new UploadPlan(files, folders, files.Sum(f => f.Size));
 
-    private static async Task<int> UploadOneAsync(AppFiles files, string path, long? folderId, CancellationToken ct)
-    {
-        if (File.Exists(path))
+        void Add(string path, IReadOnlyList<string> above)
         {
-            await files.UploadNewAsync(path, folderId, ct).ConfigureAwait(false);
-            return 1;
-        }
-
-        if (!Directory.Exists(path))
-        {
-            throw new BusinessException($"„{System.IO.Path.GetFileName(path)}“ gibt es nicht.");
-        }
-
-        var name = SyncPath.Normalize(System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(path)));
-        if (IgnoreRules.IsIgnored(name))
-        {
-            return 0;
-        }
-
-        var existing = (await ListAsync(folderId, ct).ConfigureAwait(false)).Items
-            .FirstOrDefault(i => i.Kind == DriveItemKind.Folder && string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
-        var folder = existing ?? await Call(client => client.CreateFolderAsync(folderId, CheckName(name), ct), ct).ConfigureAwait(false);
-        var count = 0;
-        foreach (var child in Directory.EnumerateFileSystemEntries(path).Order(StringComparer.Ordinal))
-        {
-            if (IgnoreRules.IsIgnored(SyncPath.Normalize(System.IO.Path.GetFileName(child))))
+            if (File.Exists(path))
             {
-                continue;
+                files.Add(new UploadEntry(path, above, new FileInfo(path).Length));
+                return;
             }
 
-            count += await UploadOneAsync(files, child, folder.Id, ct).ConfigureAwait(false);
-        }
+            if (!Directory.Exists(path))
+            {
+                throw new BusinessException($"„{System.IO.Path.GetFileName(path)}“ gibt es nicht.");
+            }
 
-        return count;
+            var name = SyncPath.Normalize(System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(path)));
+            if (IgnoreRules.IsIgnored(name))
+            {
+                return;
+            }
+
+            IReadOnlyList<string> folder = [.. above, name];
+            folders.Add(folder);
+            foreach (var child in Directory.EnumerateFileSystemEntries(path).Order(StringComparer.Ordinal))
+            {
+                if (!IgnoreRules.IsIgnored(SyncPath.Normalize(System.IO.Path.GetFileName(child))))
+                {
+                    Add(child, folder);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Runs an upload plan into <paramref name="folderId"/> (null: the top): the folders first (a folder that is there takes the files), then file by file –
+    /// <paramref name="progress"/> says which file and how many bytes, <paramref name="uploaded"/> gets each new item as it is there (the page shows it at once), a
+    /// taken name gets a number (said in Aktivität). Cancelled (<paramref name="ct"/>): what is up stays, the rest is not sent – <see cref="UploadResult.Cancelled"/>.
+    /// </summary>
+    public static async Task<UploadResult> UploadAsync(UploadPlan plan, long? folderId, IProgress<UploadProgress>? progress, Action<UploadedFile>? uploaded, CancellationToken ct = default)
+    {
+        var files = SyncService.Files ?? throw new BusinessException("Hochladen geht, sobald MatDrive angemeldet und eingerichtet ist.");
+        var folderIds = new Dictionary<string, long?>(StringComparer.OrdinalIgnoreCase) { [""] = folderId };
+        var touched = new HashSet<long?> { folderId };
+        var done = 0;
+        var renamed = 0;
+        long bytesBefore = 0;
+        try
+        {
+            foreach (var folder in plan.Folders)
+            {
+                ct.ThrowIfCancellationRequested();
+                var key = string.Join('/', folder);
+                var parent = folderIds[string.Join('/', folder.Take(folder.Count - 1))];
+                var name = folder[^1];
+                var existing = (await ListAsync(parent, ct).ConfigureAwait(false)).Items
+                    .FirstOrDefault(i => i.Kind == DriveItemKind.Folder && string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
+                var made = existing ?? await Call(client => client.CreateFolderAsync(parent, CheckName(name), ct), ct).ConfigureAwait(false);
+                folderIds[key] = made.Id;
+                touched.Add(parent);
+                if (existing is null)
+                {
+                    FolderCache.Upsert(parent, made);
+                    uploaded?.Invoke(new UploadedFile(made, parent, name, Renamed: false));
+                }
+            }
+
+            for (var index = 0; index < plan.Files.Count; index++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var entry = plan.Files[index];
+                var target = folderIds[string.Join('/', entry.Folders)];
+                var name = System.IO.Path.GetFileName(entry.LocalPath);
+                var before = bytesBefore;
+                var number = index + 1;
+                progress?.Report(new UploadProgress(number, plan.Files.Count, before, plan.TotalBytes, name));
+                var bytes = progress is null ? null : new InlineProgress<long>(sent => progress.Report(new UploadProgress(number, plan.Files.Count, before + Math.Min(sent, entry.Size), plan.TotalBytes, name)));
+                var item = await files.UploadNewAsync(entry.LocalPath, target, ct, bytes).ConfigureAwait(false);
+                bytesBefore += entry.Size;
+                done++;
+                var wasRenamed = !string.Equals(item.Name, SyncPath.Normalize(name), StringComparison.Ordinal);
+                renamed += wasRenamed ? 1 : 0;
+                FolderCache.Upsert(target, item);
+                uploaded?.Invoke(new UploadedFile(item, target, name, wasRenamed));
+            }
+
+            progress?.Report(new UploadProgress(plan.Files.Count, plan.Files.Count, plan.TotalBytes, plan.TotalBytes, ""));
+            return new UploadResult(done, renamed, Cancelled: false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            Log.Info($"Upload cancelled after {done} of {plan.Files.Count} files");
+            return new UploadResult(done, renamed, Cancelled: true);
+        }
+        catch (BusinessException exception) when (ct.IsCancellationRequested && exception.Message.StartsWith("Keine Verbindung", StringComparison.Ordinal))
+        {
+            return new UploadResult(done, renamed, Cancelled: true);
+        }
+        finally
+        {
+            Changed([.. touched]);
+        }
     }
 
     // ---- opening ----
@@ -299,6 +527,176 @@ public static class FilesService
 
         await SaveAsync(target, (client, stream) => client.DownloadAsync(item.Id, stream, 0, null, ct), ct).ConfigureAwait(false);
         Log.Info($"Saved {item.Name} ({item.Size} bytes) as {target}");
+    }
+
+    /// <summary>The most bytes a drag out of the app downloads before the drag starts (more: "Herunterladen …").</summary>
+    public const long ExportLimitBytes = 200L * 1024 * 1024;
+
+    /// <summary>Tests: another limit of a drag out (null: <see cref="ExportLimitBytes"/>).</summary>
+    internal static long? ExportLimitForTests { get; set; }
+
+    private static long ExportLimit => ExportLimitForTests ?? ExportLimitBytes;
+
+    /// <summary>The most folders a drag out lists and downloads (each one is a request before the drag can start).</summary>
+    private const int ExportMaxFolders = 300;
+
+    /// <summary>The folder of the copies handed to a drag out of the app (folders downloaded for it; beside the caches of the accounts, never watched).</summary>
+    public static string ExportFolder() => System.IO.Path.Combine(AppPaths.CacheDirectory, "export");
+
+    /// <summary>
+    /// A drag of rows out of the app (to Explorer, Finder, the desktop): the items as files on this computer. In the folder modes an item that is here is its file
+    /// or folder in the synced folder; else a file is the copy of the cache (<see cref="AppFiles.OpenAsync(DriveItem, CancellationToken)"/>, downloaded unless the
+    /// cache has that version) and a folder is downloaded with everything in it into a fresh folder below <see cref="ExportFolder"/>. More than
+    /// <see cref="ExportLimitBytes"/> to download → a <see cref="BusinessException"/> (nothing is downloaded); <paramref name="progress"/> counts the bytes downloaded.
+    /// </summary>
+    public static async Task<ExportResult> PrepareExportAsync(IReadOnlyList<DriveItem> items, IProgress<long>? progress = null, CancellationToken ct = default)
+    {
+        if (items.Count == 0)
+        {
+            throw new BusinessException("Nichts ausgewählt.");
+        }
+
+        if (items.Any(i => i.IsTrashed))
+        {
+            throw new BusinessException("Was im Papierkorb liegt, lässt sich erst nach dem Wiederherstellen herausziehen.");
+        }
+
+        var cache = SyncService.SampleForSnapshots?.Drive is null ? SyncService.Files : null;
+        var states = LocalStates(items);
+        var paths = new string?[items.Count];
+        var files = new List<(int Index, DriveItem File)>();          // top-level files through the cache
+        var folders = new List<(int Index, DriveItem Folder, List<(DriveItem File, string Relative)> Files, List<string> Dirs)>();
+        long needed = 0;
+        for (var index = 0; index < items.Count; index++)
+        {
+            var item = items[index];
+            if (states.GetValueOrDefault(item.Id) is { Presence: LocalPresence.Here, FullPath: { } local } && (File.Exists(local) || Directory.Exists(local)))
+            {
+                paths[index] = local;
+                continue;
+            }
+
+            if (item.Kind == DriveItemKind.File)
+            {
+                files.Add((index, item));
+                needed += cache?.IsCached(item) == true ? 0 : item.Size;
+            }
+            else
+            {
+                var content = new List<(DriveItem, string)>();
+                var dirs = new List<string>();
+                needed = await CollectAsync(item.Id, LocalName(item.Name), content, dirs, needed, ct).ConfigureAwait(false);
+                folders.Add((index, item, content, dirs));
+            }
+
+            if (needed > ExportLimit)
+            {
+                throw TooLarge();
+            }
+        }
+
+        long downloaded = 0;
+        foreach (var (index, file) in files)
+        {
+            if (cache is not null)
+            {
+                var wasCached = cache.IsCached(file);
+                paths[index] = (await cache.OpenAsync(file, ct).ConfigureAwait(false)).Path;
+                downloaded += wasCached ? 0 : file.Size;
+            }
+            else
+            {
+                var target = System.IO.Path.Combine(NewExportFolder(), LocalName(file.Name));
+                await DownloadAsync(file, target, ct).ConfigureAwait(false);
+                paths[index] = target;
+                downloaded += file.Size;
+            }
+
+            progress?.Report(downloaded);
+        }
+
+        foreach (var (index, folder, content, dirs) in folders)
+        {
+            var root = NewExportFolder();
+            foreach (var dir in dirs)
+            {
+                Directory.CreateDirectory(System.IO.Path.Combine(root, dir));
+            }
+
+            foreach (var (file, relative) in content)
+            {
+                await DownloadAsync(file, System.IO.Path.Combine(root, relative), ct).ConfigureAwait(false);
+                downloaded += file.Size;
+                progress?.Report(downloaded);
+            }
+
+            paths[index] = System.IO.Path.Combine(root, LocalName(folder.Name));
+        }
+
+        Log.Info($"A drag out of the app: {items.Count} items, {downloaded} bytes downloaded for it");
+        return new ExportResult(paths.OfType<string>().ToList(), downloaded);
+
+        static BusinessException TooLarge() => new($"Zum Herausziehen zu groß (mehr als {ExportLimit / 1024 / 1024} MB, die erst geladen werden müssten) – nutze „Herunterladen …“ oder „Auswahl“.");
+
+        async Task<long> CollectAsync(long folderId, string relative, List<(DriveItem, string)> content, List<string> dirs, long total, CancellationToken token)
+        {
+            dirs.Add(relative);
+            if (dirs.Count > ExportMaxFolders)
+            {
+                throw TooLarge(); // a deep tree: "Herunterladen" / "Auswahl" are the better way
+            }
+
+            foreach (var child in (await ListAsync(folderId, token).ConfigureAwait(false)).Items)
+            {
+                var path = System.IO.Path.Combine(relative, LocalName(child.Name));
+                if (child.Kind == DriveItemKind.Folder)
+                {
+                    total = await CollectAsync(child.Id, path, content, dirs, total, token).ConfigureAwait(false);
+                }
+                else
+                {
+                    content.Add((child, path));
+                    total += child.Size;
+                }
+
+                if (total > ExportLimit)
+                {
+                    throw TooLarge();
+                }
+            }
+
+            return total;
+        }
+    }
+
+    /// <summary>Reports where it happens (the upload's bytes keep their order; the page's own <see cref="Progress{T}"/> brings them to the UI thread).</summary>
+    private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
+    }
+
+    /// <summary>A fresh folder below <see cref="ExportFolder"/>; folders of earlier drags older than a day go.</summary>
+    private static string NewExportFolder()
+    {
+        var root = ExportFolder();
+        if (Directory.Exists(root))
+        {
+            foreach (var old in Directory.EnumerateDirectories(root).Where(d => Directory.GetCreationTimeUtc(d) < DateTime.UtcNow.AddDays(-1)))
+            {
+                try
+                {
+                    Directory.Delete(old, recursive: true);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    Log.Info($"{old} could not be removed: {exception.Message}");
+                }
+            }
+        }
+
+        var folder = System.IO.Path.Combine(root, $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}");
+        Directory.CreateDirectory(folder);
+        return folder;
     }
 
     /// <summary>"Im Browser öffnen": the item's own address (an older server without it: the top of the drive).</summary>
@@ -478,7 +876,7 @@ public static class FilesService
 
         var restored = await Call(client => client.RestoreVersionAsync(item.Id, version.Id, ct), ct, notFound: "Diese Fassung gibt es nicht mehr.").ConfigureAwait(false);
         Log.Info($"Version {version.Number} of {item.Name} restored as version {restored.Version}");
-        Changed();
+        Changed(item.ParentId);
         return restored;
     }
 
@@ -515,8 +913,12 @@ public static class FilesService
         return trimmed;
     }
 
-    /// <summary>Something changed on the server: the engine and the cache look at once (the feed brings it anyway).</summary>
-    private static void Changed() => SyncService.Kick();
+    /// <summary>Something changed on the server: the listings of these folders are fetched again, the engine and the cache look at once (the feed brings it anyway).</summary>
+    private static void Changed(params long?[] folders)
+    {
+        FolderCache.Invalidate(folders);
+        SyncService.Kick();
+    }
 
     /// <summary>The client of the account (or of the sample drive of the snapshots).</summary>
     private static DriveClient Client()

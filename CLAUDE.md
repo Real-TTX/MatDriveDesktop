@@ -119,7 +119,16 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
   in the folder modes), searches (`/search`), Zuletzt / Mit Stern / Papierkorb, and acts: Öffnen (the local file when it is here, else `AppFiles.OpenAsync`),
   Hochladen (picker and drag & drop, folders too), Neuer Ordner, Freigeben …, Link kopieren (`FilesService.LinkAsync`: the first link or a plain new one),
   Versionen …, Mehr (Herunterladen, Umbenennen, Verschieben – `Dialogs/FolderPickerDialog` –, Stern, Im Ordner zeigen, Im Browser öffnen = `webUrl`), In den
-  Papierkorb; trash: Wiederherstellen, Endgültig löschen; the right-click menu (`MenuEntries`), keys Enter/F2/Entf/Strg+C/Rücktaste. `Dialogs/ShareDialog`
+  Papierkorb; trash: Wiederherstellen, Endgültig löschen; the right-click menu (`MenuEntries`), keys Enter/F2/Entf/Strg+C/Rücktaste. **Smooth** (docs/DESIGN.md
+  "A smooth explorer"): the list is `Controls/FileList` (virtualized `ListBox` + `VirtualizingStackPanel`, recycled `FileRowView`s, no pager; `FileRow` per item id,
+  `SetRows` updates in place; sortable headers; the thin loading line; drop highlight/pill; rename in place) – `DataTable` stays for Aktivität and the dialogs;
+  `Business/FolderCache` (stale-while-revalidate per account, `FolderView` with the "Hier" states, invalidated by `FilesService`'s actions and
+  `SyncService.ActivityAdded`, cleared at sign-out), `FilesService.LoadFolderAsync`/`CachedFolder`/`PrefetchAsync` (subfolders' first page), `FileListRules`
+  (sort, type-ahead, `DropProblem`, `NavigationHistory`); back/forward (Alt+←/→, XButton1/2), Strg+A, Strg+X/V (cut/paste; files of the system's clipboard →
+  upload, `Ui.ClipboardFilesAsync`), F2 inline. Drag & drop: in (list / folder row / crumb → `PlanUpload` + `UploadAsync(plan, …, progress, uploaded, ct)`, the
+  `UploadStrip` with Abbrechen, `AppFiles.UploadNewAsync` names a renamed upload in the activity), inside (rows → folder row / crumb: move with "Rückgängig" =
+  `MoveBackAsync`, Strg/⌥ copy = `CopyAsync` → `DriveClient.CopyAsync`; the format `matdrive-rows`), out (`PrepareExportAsync`: local file, the cache, folders
+  downloaded into `<data>/cache/export`; ≤ 200 MB; Windows `Preferred DropEffect = Copy`). `Dialogs/ShareDialog`
   (Link | Personen; `FilesService.LinkRequest` checks password ≥ 6, the day, upload for folders, the note; the address label by `ServerKind`), `Dialogs/VersionsDialog`
   (open a read-only copy "Name (Version 3).ext" in `<cache>/versions`, Speichern unter, Wiederherstellen), `Dialogs/InputDialog` (a name with its error).
   The snapshots and the sample use `SampleDrive` (Anna's drive as an `HttpMessageHandler`, `SampleView.Drive`). Pickers and the clipboard have test seams in `Ui`.
@@ -182,7 +191,13 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
   files, the context menu against `FakeRegistry` and its registration by mode / sign-out), `FilesUiTests` (the page: list, Enter into a folder, open through the
   cache, files dropped, F2 rename with the error at the name, Entf + confirm, the trash and restore, Strg+C, search, the menu; Freigeben: password too short,
   a link with password + expiry made/copied/changed/deleted, a person added/changed/removed, "Niemand …" at the address; Versionen: open read-only, restore;
-  the folder modes' "Hier" column and the Explorer's command through `App.HandleCommandAsync`; the sample light/dark),
+  the folder modes' "Hier" column and the Explorer's command through `App.HandleCommandAsync`; the sample light/dark), `FileListTests` (the listing cache:
+  kept, invalidated by own actions, a prefetched page never over a complete listing, the oldest going, cleared at sign-out; the prefetch; an upload's progress,
+  a name conflict in the activity, cancelled; copies and the move back; the drag out – local, the cache, a folder downloaded, the limit; sort, type-ahead, drop
+  rules, back/forward), `FileListUiTests` (5,001 rows: realized containers ≤ 60, the first paint timed, a refresh in place keeping selection and offset, back /
+  forward by Alt+←/→, XButton1 and Rücktaste keeping the place; a folder seen before shown at once and updated in place; type-ahead and the headers; files dropped
+  onto a folder row, a crumb, the list – with a folder, a name conflict, the strip and Abbrechen; rows dragged onto a folder row / crumb – moved, Rückgängig,
+  copied with Strg/⌥, a folder onto itself refused; cut/paste and a paste of the system's files),
   `AppFilesTests` (open into the cache and again from it, a range resume, an edit up with If-Match, 412 → conflict copy that the file follows, deleted there →
   up again, offline, the cache limit, a stray file, sign-out into the trash, a new file with a free name), `IntegrationTests` (→ Nur in der App kept / trashed,
   back to a folder merged, Explorer ↔ Normaler Ordner, the policy, the setup with Nur in der App, another folder from scratch), `IntegrationUiTests` (the
@@ -201,7 +216,7 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
   registration). Passed on 14.12.2026 against MatDrive dev `ead9c7e` (feed, wait, device sign-in).
 - **Snapshots:** `dotnet run --project src/MatDriveDesktop -- --snapshot docs/images` draws every window headless (light, dark, 1x) from `SampleData` (Anna at
   matcloud.info, two transfers, the last changes, one refused name) with the clock 30.11.2026 14:32, version 1.0.0, computer ANNA-PC: `setup-*`,
-  `main-{overview,files,activity,selection,account,folder,settings,about,folded,massdelete,apponly,apponly-settings,signin,signin-code,setuprequired}`,
+  `main-{overview,files,files-drop,files-upload,activity,selection,account,folder,settings,about,folded,massdelete,apponly,apponly-settings,signin,signin-code,setuprequired}`,
   `wizard-{integration,folder,selection,files,summary,summary-apponly}`, `dialog-{share,share-people,versions}` (`SampleDrive`)
   (`files` Windows only; the free space pinned to 200 GB), `toast`, `tray-<state>-{windows,macos}`. A new page:
   add it to `Snapshot.cs` – and look at the pictures.
@@ -235,7 +250,8 @@ src/MatDriveDesktop.Core       (no UI) models, business layer (static classes), 
                                ILocalReplica (+ IRecycleBin), FullSyncReplica, PlaceholderReplica (Windows files on demand), CloudFilesRules (+ PlaceholderIdentity,
                                LocalMode, the pure rules), SyncRules (IgnoreRules, NameRules, SyncPath), SyncModels (+ RemoteContent)
   Business/                    AccountService, SyncService, IntegrationService (+ IntegrationOption, IntegrationChange, FolderAfterAppOnly), AppFiles (+ AppFilesOptions,
-                               CachedFile, OpenedFile), FilesService (+ FolderListing, LinkOptions, OpenResult), AppCommands (+ AppCommand), ShellIntegration,
+                               CachedFile, OpenedFile), FilesService (+ FolderListing, LinkOptions, OpenResult, UploadPlan/Entry/Progress/Result, UploadedFile,
+                               ExportResult), FolderCache (+ FolderView), FileListRules (+ FileSort, FileSortColumn, NavigationHistory), AppCommands (+ AppCommand), ShellIntegration,
                                FinderRequests, SampleDrive, SetupService (+ SetupPlan, SpaceEstimate), FolderRules, FolderSelection, FolderSource
                                (IFolderSource, ServerFolderSource, ListFolderSource), FolderSizes, FilesOnDemand (+ LocalModeText), FileProviderMode + FileProviderSession (macOS), SettingsService, SecretService, SampleData, AccessPolicy (LockConfiguration,
                                DisableCloud, DisableUpdates), AutostartService, InstallService, InstallerOptions, UpdateService, MacAppBundle
@@ -248,15 +264,15 @@ src/MatDriveDesktop            (Avalonia app, MatDrive.exe)
   MainWindow                   MatTitleBar (the state in the middle: pause / resume / sign in), MatNav: Übersicht, Dateien, Aktivität, Auswahl; Einstellungen; foot: the
                                account, version = Info; Ctrl/Cmd+1…4, +, settings, +B fold; closing goes through CloseToTrayOrExit
   Pages/                       OverviewPage (tiles: state, space, account, folder; on its way; last changes; the guard's question; welcome; "Einrichtung fortsetzen"),
-                               FilesPage (Dateien: the server's drive, actions, drag & drop, right-click menu), ActivityPage (DataTable,
+                               FilesPage (Dateien: the server's drive, actions, drag & drop in/inside/out, right-click menu, + UploadStrip), ActivityPage (DataTable,
                                filter), SelectionPage (the folder tree), SettingsPage (Konto | Einbindung | Bandbreite | Allgemein | Updates | Erweitert), AboutPage (Info)
   Tray/                        TrayIcon (MatTray, the menu), TrayIcons (the pictures of the states)
-  Controls/ Dialogs/ Setup/    from ThixGlide: PageLayout, DataTable, ListToolbar, InfoBar, StatTile, TilePanel, ActionBar, IconLabel, FormErrors; ConfirmDialog,
+  Controls/ Dialogs/ Setup/    from ThixGlide: PageLayout, DataTable (Aktivität, dialogs), FileList (+ FileRow, FileRowView: the virtualized list of Dateien), ListToolbar, InfoBar, StatTile, TilePanel, ActionBar, IconLabel, FormErrors; ConfirmDialog,
                                ProblemReportDialog; MatDriveSetup (the Windows installer). Own: FolderTree (+ FolderTreeRow, TriStateCheckBox), ShareDialog (+ LinkRow,
                                PersonRow), VersionsDialog, FolderPickerDialog, InputDialog,
                                SyncSetupWindow (the setup after the sign-in) and SetupCoordinator (one at a time)
   TrayBehavior, UpdateCoordinator, UiWatchdog, Ui, Texts, Snapshot, SelfTest
-tests/MatDriveDesktop.Tests    EngineTests, AccountTests, SetupTests, SetupUiTests, AppFilesTests, FilesTests, FilesUiTests, IntegrationTests, IntegrationUiTests, UiTests, PlatformTests, UpdateChannelTests, CloudFilesTests, FileProviderTests (+ FakeFpctl),
+tests/MatDriveDesktop.Tests    EngineTests, AccountTests, SetupTests, SetupUiTests, AppFilesTests, FilesTests, FilesUiTests, FileListTests, FileListUiTests, IntegrationTests, IntegrationUiTests, UiTests, PlatformTests, UpdateChannelTests, CloudFilesTests, FileProviderTests (+ FakeFpctl),
                                LiveServerTests; FakeDriveServer (+ shares, links, people, versions, trash, star, search), TestData (+ TestComputer, FolderRecycleBin,
                                FakeRegistry)
 ```
@@ -272,7 +288,7 @@ tests/MatDriveDesktop.Tests    EngineTests, AccountTests, SetupTests, SetupUiTes
   copy), never rename silently.
 - **Relational rules** (SQLite): PascalCase tables/columns; the state database is a cache of the sync (no sync ids, no tombstones): deleting it compares both
   sides from scratch and adopts equal files by SHA-256.
-- **UI rules:** toolbar above lists, tables with `DataTable`, actions below, positive to negative; **colours only from MatDesktop's theme** (`Mat.*`); the one value
+- **UI rules:** toolbar above lists, tables with `DataTable` (the files of "Dateien": the virtualized `FileList` in the same look), actions below, positive to negative; **colours only from MatDesktop's theme** (`Mat.*`); the one value
   MatDrive gives is its accent `#8e24aa` (`UiTests.No_window_writes_a_colour_of_its_own`). German texts in `Texts.cs` / the pages.
 - **Platforms:** one code base; differences behind `OperatingSystem.IsWindows()/IsMacOS()`.
 - Edit text files with the editor tools (UTF-8): Windows PowerShell 5.1 `Get-Content`/`Set-Content` double-encode umlauts.
