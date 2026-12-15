@@ -32,8 +32,9 @@ Export-PfxCertificate -Cert $certificate -FilePath $pfx -Password (ConvertTo-Sec
 Export-Certificate -Cert $certificate -FilePath $publicPart -Type CERT | Out-Null
 Remove-Item "Cert:\CurrentUser\My\$($certificate.Thumbprint)" -DeleteKey
 
-[Convert]::ToBase64String([IO.File]::ReadAllBytes($pfx)) | gh secret set MATDRIVE_SIGNING_PFX --repo Real-TTX/MatDriveDesktop
-$password | gh secret set MATDRIVE_SIGNING_PASSWORD --repo Real-TTX/MatDriveDesktop
+# --body, not a pipe: Windows PowerShell's pipe into a native program re-encodes the text (the runner then read a broken Base64).
+gh secret set MATDRIVE_SIGNING_PFX --repo Real-TTX/MatDriveDesktop --body ([Convert]::ToBase64String([IO.File]::ReadAllBytes($pfx)))
+gh secret set MATDRIVE_SIGNING_PASSWORD --repo Real-TTX/MatDriveDesktop --body $password
 
 Write-Host "Zertifikat erstellt: $($certificate.Thumbprint), gültig bis $($certificate.NotAfter.ToString('dd.MM.yyyy'))"
 Write-Host "Sicherung: $folder"

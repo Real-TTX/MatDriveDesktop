@@ -249,7 +249,7 @@ public static class ShellPackage
             return false;
         }
 
-        if (SystemForTests is null)
+        if (SystemForTests is null && OperatingSystem.IsWindows())
         {
             try
             {
