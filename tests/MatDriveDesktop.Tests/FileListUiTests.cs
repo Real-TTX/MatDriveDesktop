@@ -451,7 +451,8 @@ public sealed class FileListUiTests(ITestOutputHelper output)
         Save(window, "FileList-Snackbar");
 
         // moved with "Rückgängig": clickable while shown, the list still in its place
-        page.Snackbar.Duration = TimeSpan.FromMilliseconds(400);
+        // long enough that a slow runner (the macOS CI) still sees it after the paste and the layout pass, short enough to watch it go
+        page.Snackbar.Duration = TimeSpan.FromSeconds(3);
         var ziel = page.Rows.Single(r => r.Item.Name == "Ziel");
         WaitFor(page.Navigate(ziel.Item.Id));
         page.FocusList();
@@ -463,7 +464,7 @@ public sealed class FileListUiTests(ITestOutputHelper output)
         Assert.Equal(top, page.Table.Bounds.Y);
 
         // it fades after its time and goes; the list never moved
-        await UntilAsync(() => !page.Snackbar.IsVisible);
+        await UntilAsync(() => !page.Snackbar.IsVisible, seconds: 20);
         Assert.Null(page.Snackbar.Text);
         Assert.Equal(top, page.Table.Bounds.Y);
         Close(window);
