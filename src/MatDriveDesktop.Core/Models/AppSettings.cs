@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace MatDriveDesktop.Core.Models;
 
 public enum ThemeChoice
@@ -31,6 +33,16 @@ public sealed record AppSettings
     /// here). Without the platform's support the full sync is used anyway (<see cref="Business.FilesOnDemand.Current"/> says why).
     /// </summary>
     public bool FilesOnDemand { get; init; } = true;
+
+    /// <summary>
+    /// "So erscheint MatDrive auf diesem Computer": in Explorer / Finder (the default: Windows' cloud folder, macOS' File Provider when the app has it), a plain
+    /// synced folder without any shell integration, or only in the app (no local folder, nothing synced: <see cref="Business.AppFiles"/>). Changed only through
+    /// <see cref="Business.IntegrationService"/> or the setup.
+    /// </summary>
+    public IntegrationMode Integration { get; init; } = IntegrationMode.Integrated;
+
+    /// <summary>The most the cache of files opened in the app may hold (MB); files with changes not uploaded yet are never removed.</summary>
+    public int AppCacheLimitMegabytes { get; init; } = 5120;
 
     // ---- Start ------------------------------------------------------------------------------------------------------
 
@@ -70,6 +82,22 @@ public sealed record AppSettings
     public AccountSettings Account { get; init; } = new();
 }
 
+/// <summary>How MatDrive appears on this computer (<see cref="AppSettings.Integration"/>, <see cref="Business.IntegrationService"/>).</summary>
+public enum IntegrationMode
+{
+    /// <summary>
+    /// "Im Explorer / Finder (empfohlen)": Windows – the folder is a cloud sync root (files on demand or every file, the navigation pane, the status of each file);
+    /// macOS – the system's File Provider when the signed app has it, else the plain folder.
+    /// </summary>
+    Integrated = 0,
+
+    /// <summary>"Normaler Ordner": every selected file in a plain folder, no shell integration at all (no sync root, no File Provider domain).</summary>
+    PlainFolder = 1,
+
+    /// <summary>"Nur in der App": no local sync folder, the engine does not run; files are opened from the app through a cache (<see cref="Business.AppFiles"/>).</summary>
+    AppOnly = 2,
+}
+
 /// <summary>Which kind of server the account lives on.</summary>
 public enum ServerKind
 {
@@ -106,10 +134,27 @@ public sealed record AccountSettings
     public string Folder { get; init; } = "";
 
     /// <summary>
-    /// Selective sync: the remote folders (ids) that are NOT on this computer – the top-most unticked folders of the tree (<see cref="Business.FolderSelection"/>).
-    /// Everything else is synced, also folders that appear later inside an included or partly included folder.
+    /// Selective sync, the switch "Neue Ordner automatisch synchronisieren": <see cref="FolderSelectionMode.Exclude"/> (on, the default – also every setting written
+    /// before the switch existed, 0.1.6 and older) keeps <see cref="ExcludedFolderIds"/>, <see cref="FolderSelectionMode.Include"/> (off) keeps
+    /// <see cref="IncludedFolderIds"/>.
+    /// </summary>
+    public FolderSelectionMode SelectionMode { get; init; } = FolderSelectionMode.Exclude;
+
+    /// <summary>
+    /// Mode <see cref="FolderSelectionMode.Exclude"/>: the remote folders (ids) that are NOT on this computer – the top-most unticked folders of the tree
+    /// (<see cref="Business.FolderSelection"/>). Everything else is synced, also folders that appear later inside an included or partly included folder.
     /// </summary>
     public IReadOnlyList<long> ExcludedFolderIds { get; init; } = [];
+
+    /// <summary>
+    /// Mode <see cref="FolderSelectionMode.Include"/>: the remote folders (ids) that ARE on this computer with everything in them – the top-most fully ticked folders.
+    /// The folders above them are partial (synced, their loose files too); a folder that appears later next to them is not synced.
+    /// </summary>
+    public IReadOnlyList<long> IncludedFolderIds { get; init; } = [];
+
+    /// <summary>The selection as the engine reads it.</summary>
+    [JsonIgnore]
+    public SyncSelection Selection => SyncSelection.Of(SelectionMode, SelectionMode == FolderSelectionMode.Include ? IncludedFolderIds : ExcludedFolderIds);
 
     /// <summary>
     /// The first-start setup (<see cref="Business.SetupService"/>: folder, selection, files on demand) is done: only then the sync starts. False right after a sign-in

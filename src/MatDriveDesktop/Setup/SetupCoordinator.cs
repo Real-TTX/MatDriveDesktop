@@ -15,7 +15,8 @@ internal static class SetupCoordinator
     public static SyncSetupWindow? Window => _window;
 
     /// <summary>Shows the setup in front of <paramref name="owner"/> (or alone when the owner is hidden); an open one comes to the front.</summary>
-    public static SyncSetupWindow Show(Window? owner)
+    /// <param name="integration">A choice to start with (from "Nur in der App" back to a folder); null = the one of the settings.</param>
+    public static SyncSetupWindow Show(Window? owner, Core.Models.IntegrationMode? integration = null)
     {
         if (_window is { } open)
         {
@@ -23,7 +24,7 @@ internal static class SetupCoordinator
             return open;
         }
 
-        var window = new SyncSetupWindow();
+        var window = new SyncSetupWindow(integration);
         window.Finished += (_, _) =>
         {
             _window = null;

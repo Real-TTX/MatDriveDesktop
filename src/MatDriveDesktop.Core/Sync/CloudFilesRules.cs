@@ -74,7 +74,7 @@ public enum LocalMode
 /// <summary>What the computer offers for files on demand (the input of <see cref="CloudFilesRules.Decide"/>).</summary>
 public sealed record OnDemandPlatform(bool IsWindows, Version OsVersion, string? FileSystem, bool IsNetworkDrive);
 
-/// <summary>The local mode chosen and, when it is not what the setting asked for, why (shown in Einstellungen › Ordner).</summary>
+/// <summary>The local mode chosen and, when it is not what the setting asked for, why (shown in Einstellungen › Einbindung).</summary>
 public sealed record LocalModeDecision(LocalMode Mode, string? Note)
 {
     public bool IsCloudSyncRoot => Mode is LocalMode.OnDemand or LocalMode.AllLocal;

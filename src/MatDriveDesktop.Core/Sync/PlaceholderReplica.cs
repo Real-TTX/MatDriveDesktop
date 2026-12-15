@@ -472,6 +472,38 @@ public sealed class PlaceholderReplica : ILocalReplica
         return removed;
     }
 
+    /// <summary>
+    /// The files whose bytes are not (all) here – what <see cref="Detach"/> would remove, and what the switch to a plain folder downloads first: their number and
+    /// their size.
+    /// </summary>
+    public static (int Files, long Bytes) CountOnlineOnly(string root)
+    {
+        ExposePlaceholders();
+        root = Path.GetFullPath(root).TrimEnd('\\');
+        if (!Directory.Exists(root))
+        {
+            return (0, 0);
+        }
+
+        var files = 0;
+        long bytes = 0;
+        foreach (var directory in Directory.EnumerateDirectories(root, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).Append(root))
+        {
+            foreach (var child in List(directory)?.Where(c => c.IsCloud && !c.IsDirectory && CloudFilesRules.IsDehydrated(c.Attributes)) ?? [])
+            {
+                if (IgnoreRules.IsIgnored(SyncPath.Normalize(child.Name)))
+                {
+                    continue;
+                }
+
+                files++;
+                bytes += child.Size;
+            }
+        }
+
+        return (files, bytes);
+    }
+
     // ---- pins ----
 
     private void ApplyRootPin()

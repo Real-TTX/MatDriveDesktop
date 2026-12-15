@@ -22,8 +22,12 @@ macOS cannot be run on the development PC; CI builds and tests it (macos-15-inte
    `matdrive-fpctl list` shows the domain `<account key>` with the display name = the account (e-mail).
 3. **Switched off (macOS 15+):** Übersicht shows the card "MatDrive im Finder einschalten" with "Systemeinstellungen öffnen" (opens Login Items &
    Extensions); the menu bar has "MatDrive im Finder einschalten …" and the error sign. After switching it on the card goes within ~15 s, the state is
-   "Aktuell", Einstellungen › Ordner shows `~/Library/CloudStorage/MatDrive-<account>`, "Öffnen" opens it in Finder.
+   "Aktuell", Einstellungen › Einbindung shows `~/Library/CloudStorage/MatDrive-<account>`, "Öffnen" opens it in Finder.
 4. **Push:** a file changed in the browser shows in Finder within seconds (MatDrive calls `signal` after the wait says `changed`); Aktivität lists it with
    its path ("Geändert …"); a file saved in Finder shows as "Aus dem Finder hochgeladen".
 5. **Auswahl** explains Finder's "Herunterladen" / "Download entfernen"; there are no ticks.
 6. **Sign-out** removes the domain (Finder's "Orte" entry goes) and account.json; changes not uploaded yet are kept by macOS in the folder it names (log).
+7. **Normaler Ordner** (Einstellungen › Einbindung, 15.12.2026): the dialog says the Finder entry goes; afterwards `matdrive-fpctl list` shows no domain,
+   Finder's "Orte" entry is gone, the log says `Integration: Integrated → PlainFolder` and `Sync started in /Users/<you>/MatDrive`, and the selection is
+   downloaded into `~/MatDrive`. Back to "Im Finder (empfohlen)": the domain is there again, `~/MatDrive` stays as a plain folder (no longer synced).
+8. **Nur in der App:** the domain goes, no folder is synced, the menu bar has no "MatDrive-Ordner öffnen" and no pause, the state reads "Nur in der App".

@@ -285,16 +285,11 @@ public static class AccountService
         if (account.IsSignedIn)
         {
             SecretService.Forget(SecretPrefix + account.Key);
-            foreach (var file in new[] { "", "-wal", "-shm" }.Select(suffix => SyncService.StateDbFile(account) + suffix))
+            SyncService.DeleteStateDb(account);
+            var trashed = AppFiles.Discard(SyncService.CacheFolder(account), SyncService.RecycleBin()); // files opened in the app: changes not uploaded go to the trash
+            if (trashed > 0)
             {
-                try
-                {
-                    File.Delete(file);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    Log.Warning($"{file} could not be deleted: {exception.Message}");
-                }
+                Log.Warning($"{trashed} files changed in the app and not uploaded were moved into the trash");
             }
         }
 
@@ -302,7 +297,7 @@ public static class AccountService
         SettingsService.UpdateAccount(_ => new AccountSettings { Folder = account.Folder });
         if (removeFolder && Directory.Exists(folder))
         {
-            new Platform.SystemRecycleBin().Recycle(folder);
+            SyncService.RecycleBin().Recycle(folder);
         }
 
         Log.Info("Signed out");
@@ -357,7 +352,9 @@ public static class AccountService
             DeviceName = deviceName,
             DeviceId = deviceId,
             Folder = previous.Folder,
-            ExcludedFolderIds = previous.Key == KeyOf(url, userName) ? previous.ExcludedFolderIds : [],
+            SelectionMode = sameAccount ? previous.SelectionMode : FolderSelectionMode.Exclude,
+            ExcludedFolderIds = sameAccount ? previous.ExcludedFolderIds : [],
+            IncludedFolderIds = sameAccount ? previous.IncludedFolderIds : [],
             SyncRootPath = previous.SyncRootPath,
             // a new account (or the first sign-in) goes through the setup before anything is synced; the same account signed in again keeps its state
             SetupCompleted = sameAccount ? previous.SetupCompleted : false,

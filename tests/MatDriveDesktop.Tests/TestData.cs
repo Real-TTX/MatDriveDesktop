@@ -3,6 +3,7 @@ using MatCloud.Contract;
 using MatDriveDesktop.Core.Business;
 using MatDriveDesktop.Core.Drive;
 using MatDriveDesktop.Core.Infrastructure;
+using MatDriveDesktop.Core.Models;
 using MatDriveDesktop.Core.Platform;
 using MatDriveDesktop.Core.Sync;
 
@@ -130,7 +131,7 @@ internal sealed class TestComputer : IAsyncDisposable
         {
             StateDbFile = Path.Combine(_home, "data", "sync-test.db"),
             DeviceName = name,
-            ExcludedFolders = excluded ?? (() => new HashSet<long>()),
+            Selection = excluded is null ? () => SyncSelection.Everything : () => SyncSelection.Excluding(excluded()),
             SimpleUploadLimit = simpleUploadLimit,
             ChunkSize = 64,
             StableFor = TimeSpan.Zero,

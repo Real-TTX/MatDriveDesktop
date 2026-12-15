@@ -18,7 +18,7 @@ public sealed record FolderCheck(string FullPath, int EntryCount, string? MergeN
 }
 
 /// <summary>
-/// The rules of the MatDrive folder (the setup's step "Ordner" and Einstellungen › Ordner): a full path; not the top of a drive; not MatDrive's data folder; not a
+/// The rules of the MatDrive folder (the setup's step "Ordner" and Einstellungen › Einbindung): a full path; not the top of a drive; not MatDrive's data folder; not a
 /// system folder (Windows, the programs, ProgramData, AppData, the user's home itself, macOS' /System, /Library, ~/Library …) and not around one; not inside or
 /// around another cloud's folder (OneDrive, Dropbox, iCloud, Google Drive, every sync root another provider registered with Windows). A folder that is not empty is
 /// allowed in the setup: its contents are merged with the drive (equal files are recognised by their SHA-256, the rest is uploaded).

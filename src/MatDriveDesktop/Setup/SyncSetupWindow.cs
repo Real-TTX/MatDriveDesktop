@@ -16,6 +16,9 @@ namespace MatDriveDesktop.Setup;
 /// <summary>The steps of the setup, in their order (each only where it applies).</summary>
 public enum SyncSetupStep
 {
+    /// <summary>"So erscheint MatDrive auf diesem Computer": in Explorer / Finder, a plain folder, or only in the app.</summary>
+    Integration,
+
     /// <summary>Where the MatDrive folder lives.</summary>
     Folder,
 
@@ -35,10 +38,11 @@ public enum SyncSetupStep
 /// <summary>
 /// "Einrichtung": the first-start setup after the sign-in (and after signing in to another account), before anything is synced – in the look of MatDesktop's setup
 /// window (header with logo and word mark, one step at a time, the footer with the version and the buttons: the primary action first, then Zurück, then Später).
+/// So erscheint MatDrive (Im Explorer / Finder, Normaler Ordner, Nur in der App: IntegrationService.Options – the steps below follow the choice) →
 /// Ordner (default ~/MatDrive, "Ändern …"; a folder that is not empty is merged, system folders, a drive, another cloud's folder are refused: FolderRules) →
-/// Was synchronisieren (Alles / Nur ausgewählte Ordner with the <see cref="FolderTree"/>) → Windows: Dateien bei Bedarf / Alle Dateien herunterladen → Zusammenfassung
+/// Was synchronisieren (Alles / Nur ausgewählte Ordner with the <see cref="FolderTree"/> and its switch "Neue Ordner automatisch synchronisieren") → Windows: Dateien bei Bedarf / Alle Dateien herunterladen → Zusammenfassung
 /// (folder, selection, what is downloaded against the free space) → "Synchronisierung starten" (<see cref="SetupService.Complete"/>, then the sync starts). With the
-/// macOS File Provider only an explanation and the summary. Closing it ("Später") leaves the account signed in and the setup open (SyncState.SetupRequired).
+/// macOS File Provider only an explanation and the summary, "Nur in der App" only the summary. Closing it ("Später") leaves the account signed in and the setup open (SyncState.SetupRequired).
 /// </summary>
 public sealed class SyncSetupWindow : MatWindow
 {
@@ -56,6 +60,9 @@ public sealed class SyncSetupWindow : MatWindow
     private bool _treeLoaded;
     private int _index;
     private bool _starting;
+
+    // So erscheint MatDrive
+    private readonly Dictionary<IntegrationMode, RadioButton> _integrationChoices = [];
 
     // Ordner
     private readonly TextBox _folderBox = new() { IsReadOnly = true };
@@ -75,6 +82,7 @@ public sealed class SyncSetupWindow : MatWindow
     private readonly InfoBar _filesNote = new() { Margin = new Thickness(0, 10, 0, 0) };
 
     // Zusammenfassung
+    private readonly TextBlock _summaryIntegration = SummaryValue();
     private readonly TextBlock _summaryFolder = SummaryValue();
     private readonly TextBlock _summarySelection = SummaryValue();
     private readonly TextBlock _summaryFiles = SummaryValue();
@@ -82,30 +90,37 @@ public sealed class SyncSetupWindow : MatWindow
     private readonly InfoBar _spaceNote = new() { Margin = new Thickness(0, 12, 0, 0) };
     private readonly InfoBar _startError = new() { Margin = new Thickness(0, 12, 0, 0) };
 
-    public SyncSetupWindow()
+    /// <param name="integration">A choice to start with (Einstellungen › Einbindung: from "Nur in der App" back to a folder); null = the one of the settings.</param>
+    public SyncSetupWindow(IntegrationMode? integration = null)
     {
         Title = "MatDrive – Einrichtung";
         Width = 680;
-        Height = 640;
+        Height = 680;
         MinWidth = 600;
-        MinHeight = 540;
+        MinHeight = 560;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-
-        var fileProvider = SetupService.UsesFileProvider;
-        if (fileProvider)
+        if (integration is { } preset)
         {
-            _steps.AddRange([SyncSetupStep.Finder, SyncSetupStep.Summary]);
+            _plan = _plan with { Integration = preset };
         }
-        else
+
+        // So erscheint MatDrive
+        foreach (var option in IntegrationService.Options())
         {
-            _steps.AddRange([SyncSetupStep.Folder, SyncSetupStep.Selection]);
-            if (SetupService.OffersFilesOnDemand)
+            var radio = Choice("integration", option.Title, option.Description, option.Mode == _plan.Integration);
+            radio.IsEnabled = !_locked;
+            radio.IsCheckedChanged += (_, _) =>
             {
-                _steps.Add(SyncSetupStep.Files);
-            }
-
-            _steps.Add(SyncSetupStep.Summary);
+                if (radio.IsChecked == true)
+                {
+                    _plan = _plan with { Integration = option.Mode };
+                    RebuildSteps();
+                }
+            };
+            _integrationChoices[option.Mode] = radio;
         }
+
+        RebuildSteps();
 
         // Ordner
         var change = PageLayout.Button("folder-open", "Ändern …");
@@ -123,8 +138,7 @@ public sealed class SyncSetupWindow : MatWindow
         // Was synchronisieren
         _everything = Choice("selection", "Alles in MatDrive", "Jeder Ordner deines Drives liegt auf diesem Computer – auch Ordner, die später dazukommen.", true);
         _some = Choice("selection", "Nur ausgewählte Ordner",
-            "Nur die Ordner mit Haken liegen hier, der Rest bleibt auf dem Server (im Browser weiter da). Neue Ordner in einem ausgewählten Ordner kommen von selbst dazu; " +
-            "Dateien direkt in MatDrive sind immer hier.", false);
+            "Nur die Ordner mit Haken liegen hier, der Rest bleibt auf dem Server (im Browser weiter da).", false);
         _everything.IsCheckedChanged += (_, _) => ApplySelectionChoice();
         _some.IsCheckedChanged += (_, _) => ApplySelectionChoice();
         _tree.SelectionChanged += (_, _) => _selectionError.Hide();
@@ -133,7 +147,7 @@ public sealed class SyncSetupWindow : MatWindow
         _onDemand = Choice("files", "Dateien bei Bedarf", LocalModeText.OnDemandDescription, _plan.FilesOnDemand);
         _allLocal = Choice("files", "Alle Dateien herunterladen", LocalModeText.AllLocalDescription, !_plan.FilesOnDemand);
 
-        foreach (var step in _steps)
+        foreach (var step in Enum.GetValues<SyncSetupStep>())
         {
             var page = Page(step);
             page.IsVisible = false;
@@ -175,7 +189,7 @@ public sealed class SyncSetupWindow : MatWindow
 
     public Button LaterButton { get; }
 
-    public IReadOnlyList<SyncSetupStep> Steps => _steps;
+    public IReadOnlyList<SyncSetupStep> Steps => [.. _steps];
 
     public SyncSetupStep CurrentStep => _steps[_index];
 
@@ -191,6 +205,11 @@ public sealed class SyncSetupWindow : MatWindow
     public FolderTree Tree => _tree;
 
     public MatFormField FolderField => _folderField;
+
+    /// <summary>The choice of "So erscheint MatDrive" for a mode.</summary>
+    public RadioButton IntegrationChoice(IntegrationMode mode) => _integrationChoices[mode];
+
+    public string SummaryIntegration => _summaryIntegration.Text ?? "";
 
     public RadioButton EverythingChoice => _everything;
 
@@ -230,7 +249,7 @@ public sealed class SyncSetupWindow : MatWindow
             _folderBox.Text = _folderCheck.FullPath;
             _folderField.Error = null;
             ShowNote(_mergeNote, _folderCheck.MergeNote, InfoSeverity.Info);
-            ShowNote(_onDemandNote, SetupService.OffersFilesOnDemand ? _folderCheck.OnDemandNote : null, InfoSeverity.Warning);
+            ShowNote(_onDemandNote, SetupService.OffersFilesOnDemandFor(_plan.Integration) ? _folderCheck.OnDemandNote : null, InfoSeverity.Warning);
             return true;
         }
         catch (BusinessException exception)
@@ -322,17 +341,50 @@ public sealed class SyncSetupWindow : MatWindow
 
     // ---- the steps ----
 
+    /// <summary>
+    /// The steps of the choice made: "So erscheint MatDrive" always; a folder and the selection unless "Nur in der App" or the File Provider; Windows' files on demand
+    /// only "Im Explorer"; the File Provider's explanation; the summary.
+    /// </summary>
+    private void RebuildSteps()
+    {
+        var current = _steps.Count > 0 ? CurrentStep : SyncSetupStep.Integration;
+        _steps.Clear();
+        _steps.Add(SyncSetupStep.Integration);
+        if (SetupService.UsesFileProviderFor(_plan.Integration))
+        {
+            _steps.Add(SyncSetupStep.Finder);
+        }
+        else if (_plan.Integration != IntegrationMode.AppOnly)
+        {
+            _steps.AddRange([SyncSetupStep.Folder, SyncSetupStep.Selection]);
+            if (SetupService.OffersFilesOnDemandFor(_plan.Integration))
+            {
+                _steps.Add(SyncSetupStep.Files);
+            }
+        }
+
+        _steps.Add(SyncSetupStep.Summary);
+        _index = Math.Max(0, _steps.IndexOf(current));
+        if (_pages.Count > 0)
+        {
+            _stepText.Text = $"Schritt {_index + 1} von {_steps.Count}";
+        }
+    }
+
     /// <summary>Takes what a step chose into the plan; false (with the error shown) when it cannot be left forward.</summary>
     private bool Leave(SyncSetupStep step)
     {
         switch (step)
         {
+            case SyncSetupStep.Integration:
+                RebuildSteps();
+                return true;
             case SyncSetupStep.Folder:
                 return _locked || SetFolder(_folderBox.Text ?? "");
             case SyncSetupStep.Selection:
                 if (_some.IsChecked != true)
                 {
-                    _plan = _plan with { ExcludedFolderIds = [] };
+                    _plan = _plan with { Selection = SyncSelection.Everything };
                     return true;
                 }
 
@@ -342,7 +394,12 @@ public sealed class SyncSetupWindow : MatWindow
                     return false;
                 }
 
-                _plan = _plan with { ExcludedFolderIds = _tree.Excluded };
+                if (!_tree.ModeChanging.IsCompleted)
+                {
+                    return false; // the switch is still loading the folders it needs
+                }
+
+                _plan = _plan with { Selection = _tree.Value };
                 return true;
             case SyncSetupStep.Files:
                 _plan = _plan with { FilesOnDemand = _onDemand.IsChecked == true };
@@ -362,7 +419,7 @@ public sealed class SyncSetupWindow : MatWindow
         }
 
         _stepText.Text = $"Schritt {_index + 1} von {_steps.Count}";
-        PrimaryButton.Content = step == SyncSetupStep.Summary ? "Synchronisierung starten" : "Weiter";
+        PrimaryButton.Content = step != SyncSetupStep.Summary ? "Weiter" : _plan.Integration == IntegrationMode.AppOnly ? "MatDrive starten" : "Synchronisierung starten";
         BackButton.IsVisible = _index > 0;
         switch (step)
         {
@@ -387,14 +444,14 @@ public sealed class SyncSetupWindow : MatWindow
 
         _treeLoaded = true;
         _tree.IsLocked = _locked;
-        if (_plan.ExcludedFolderIds.Count > 0)
+        if (!_plan.Selection.IsEverything)
         {
             _some.IsChecked = true;
         }
 
         if (SyncService.FolderSource() is { } source)
         {
-            _ = _tree.LoadAsync(source, _plan.ExcludedFolderIds);
+            _ = _tree.LoadAsync(source, _plan.Selection);
         }
         else
         {
@@ -408,6 +465,7 @@ public sealed class SyncSetupWindow : MatWindow
     private void ApplySelectionChoice()
     {
         _tree.IsEnabled = _some.IsChecked == true && !_locked;
+        _tree.NewFoldersRow.IsVisible = _some.IsChecked == true; // "Alles" brings new folders anyway
         _tree.Opacity = _some.IsChecked == true ? 1 : 0.55;
         _selectionError.Hide();
     }
@@ -433,7 +491,13 @@ public sealed class SyncSetupWindow : MatWindow
     {
         _startError.Hide();
         var mode = SetupService.ModeOf(_plan, _folderCheck);
-        if (SetupService.UsesFileProvider)
+        _summaryIntegration.Text = IntegrationService.NameOf(_plan.Integration);
+        if (mode == DownloadMode.None)
+        {
+            _summaryFolder.Text = "Kein Ordner – du öffnest Dateien in MatDrive";
+            _summarySelection.Text = "Nichts wird abgeglichen";
+        }
+        else if (mode == DownloadMode.Finder)
         {
             _summaryFolder.Text = $"Im Finder unter „Orte“ ({FileProviderMode.PredictedFolder(AccountService.Current.UserName)})";
             _summarySelection.Text = "Alles in MatDrive – im Finder entscheidest du, was auf diesem Mac liegt";
@@ -446,18 +510,21 @@ public sealed class SyncSetupWindow : MatWindow
 
         _summaryFiles.Text = mode switch
         {
+            DownloadMode.None => $"Eine Datei kommt beim Öffnen in den Zwischenspeicher (höchstens {Ui.FormatSize(SettingsService.Get().AppCacheLimitMegabytes * (1L << 20))}); was du speicherst, geht gleich hoch",
             DownloadMode.Placeholders => "Dateien bei Bedarf – nur Platzhalter, eine Datei kommt beim Öffnen",
             DownloadMode.Finder => "Der Finder lädt eine Datei, wenn du sie öffnest",
-            _ when OperatingSystem.IsWindows() && _folderCheck?.OnDemandNote is null => "Alle Dateien herunterladen",
+            _ when _plan.Integration == IntegrationMode.Integrated && OperatingSystem.IsWindows() && _folderCheck?.OnDemandNote is null => "Alle Dateien herunterladen",
             _ => "Jede Datei liegt im Ordner",
         };
 
-        var free = mode == DownloadMode.Finder ? null : FolderRules.FreeBytes(_plan.Folder);
+        var free = mode is DownloadMode.Finder or DownloadMode.None ? null : FolderRules.FreeBytes(_plan.Folder);
         var estimate = SetupService.Estimate(_plan, _sizes, mode, free);
         var drive = FolderRules.DriveName(_plan.Folder);
         var freeText = estimate.FreeBytes is { } bytes ? $"{Ui.FormatSize(bytes)} frei auf {drive}" : null;
         _summarySpace.Text = (estimate.Mode, estimate.SelectedBytes) switch
         {
+            (DownloadMode.None, { } total) => $"Dein Drive: {Ui.FormatSize(total)} – heruntergeladen wird nur, was du öffnest",
+            (DownloadMode.None, null) => "Heruntergeladen wird nur, was du öffnest",
             (DownloadMode.Finder, { } selected) => $"Dein Drive: {Ui.FormatSize(selected)} – heruntergeladen wird nur, was du öffnest",
             (DownloadMode.Finder, null) => "Heruntergeladen wird nur, was du öffnest",
             (DownloadMode.Placeholders, { } selected) => Join($"Ausgewählt: {Ui.FormatSize(selected)}, heruntergeladen wird nur, was du öffnest", freeText),
@@ -469,9 +536,9 @@ public sealed class SyncSetupWindow : MatWindow
         if (!estimate.Fits)
         {
             _spaceNote.Show($"Das passt nicht: {Ui.FormatSize(estimate.DownloadBytes ?? 0)} sollen heruntergeladen werden, auf {drive} sind nur {Ui.FormatSize(estimate.FreeBytes ?? 0)} frei. " +
-                            (SetupService.OffersFilesOnDemand && _folderCheck?.OnDemandNote is null
+                            (SetupService.OffersFilesOnDemandFor(_plan.Integration) && _folderCheck?.OnDemandNote is null
                                 ? "Wähle weniger Ordner oder „Dateien bei Bedarf“."
-                                : "Wähle weniger Ordner oder einen Ordner auf einem anderen Laufwerk."), InfoSeverity.Warning);
+                                : "Wähle weniger Ordner, einen Ordner auf einem anderen Laufwerk oder „Nur in der App“."), InfoSeverity.Warning);
         }
         else
         {
@@ -481,19 +548,21 @@ public sealed class SyncSetupWindow : MatWindow
 
     private string SelectionText()
     {
-        if (_plan.ExcludedFolderIds.Count == 0)
+        var selection = _plan.Selection;
+        if (selection.IsEverything)
         {
             return "Alles in MatDrive";
         }
 
         var roots = _tree.Selection.SelectedRoots();
+        var later = selection.SyncsNewFolders ? "neue Ordner kommen dazu" : "neue Ordner daneben nicht";
         if (roots.Count == 0)
         {
-            return "Nur die Dateien direkt in MatDrive (kein Ordner)";
+            return $"Nur die Dateien direkt in MatDrive (kein Ordner; {later})";
         }
 
         var names = roots.Count <= 3 ? ": " + string.Join(", ", roots.Select(_tree.Selection.PathOf)) : "";
-        return $"Nur ausgewählte Ordner – {Texts.Count(roots.Count, "Ordner", "Ordner")}{names}";
+        return $"Nur ausgewählte Ordner – {Texts.Count(roots.Count, "Ordner", "Ordner")}{names} ({later})";
     }
 
     private async Task LoadSizesAsync()
@@ -551,6 +620,15 @@ public sealed class SyncSetupWindow : MatWindow
 
         switch (step)
         {
+            case SyncSetupStep.Integration:
+                AddTitle("So erscheint MatDrive auf diesem Computer");
+                AddText("Wie möchtest du an deine Dateien kommen? Später änderbar in Einstellungen › Einbindung.");
+                foreach (var choice in _integrationChoices.Values)
+                {
+                    page.Children.Add(choice);
+                }
+
+                break;
             case SyncSetupStep.Folder:
                 AddTitle("Wo soll dein MatDrive liegen?");
                 AddText("MatDrive hält diesen Ordner gleich mit deinem Drive. Was du hier speicherst, ist auf all deinen Geräten und im Browser – und umgekehrt.");
@@ -567,7 +645,7 @@ public sealed class SyncSetupWindow : MatWindow
                 break;
             case SyncSetupStep.Files:
                 AddTitle("Dateien bei Bedarf oder alle Dateien?");
-                AddText("Beides zeigt jede Datei im Explorer. Der Unterschied ist, wann sie auf diesem Computer Platz braucht. Später änderbar in Einstellungen › Ordner.");
+                AddText("Beides zeigt jede Datei im Explorer. Der Unterschied ist, wann sie auf diesem Computer Platz braucht. Später änderbar in Einstellungen › Einbindung.");
                 page.Children.Add(_onDemand);
                 page.Children.Add(_allLocal);
                 page.Children.Add(_filesNote);
@@ -588,6 +666,7 @@ public sealed class SyncSetupWindow : MatWindow
                     {
                         Children =
                         {
+                            SummaryRow("monitor", "So erscheint es", _summaryIntegration),
                             SummaryRow("folder", "Ordner", _summaryFolder),
                             SummaryRow("list-checks", "Auswahl", _summarySelection),
                             SummaryRow("cloud", "Dateien", _summaryFiles),

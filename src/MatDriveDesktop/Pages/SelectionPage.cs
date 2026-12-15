@@ -12,8 +12,8 @@ namespace MatDriveDesktop.Pages;
 
 /// <summary>
 /// "Auswahl" (selective sync): the folder tree of the server (<see cref="FolderTree"/>, the same as in the setup) with a tri-state tick per folder – ticked: on this
-/// computer, not ticked: only on the server, partly: some folders inside are not here. "Übernehmen" saves the minimal set of excluded folders
-/// (SettingsService.SetExcludedFolders); the next pass removes unchanged copies of folders no longer ticked and brings ticked ones. Before folders with files that are
+/// computer, not ticked: only on the server, partly: some folders inside are not here – and the switch "Neue Ordner automatisch synchronisieren" below it. "Übernehmen"
+/// saves the selection (SettingsService.SetSelection: the minimal set of excluded folders, or with the switch off of included folders); the next pass removes unchanged copies of folders no longer ticked and brings ticked ones. Before folders with files that are
 /// not uploaded yet are deselected it asks (those files stay here, but are no longer synced).
 /// </summary>
 public sealed class SelectionPage : UserControl, IDrivePage
@@ -49,8 +49,7 @@ public sealed class SelectionPage : UserControl, IDrivePage
                         new TextBlock
                         {
                             Text = "Welche Ordner auf diesem Computer liegen. Ein Ordner ohne Haken bleibt nur auf dem Server – Platz gespart, im Browser weiter erreichbar; " +
-                                   "ein gefülltes Kästchen heißt: nur ein Teil liegt hier. Neue Ordner in einem ausgewählten Ordner kommen von selbst dazu, Dateien direkt in MatDrive " +
-                                   "sind immer hier.",
+                                   "ein gefülltes Kästchen heißt: nur ein Teil liegt hier. Was mit neuen Ordnern geschieht, sagt der Schalter unter dem Baum.",
                             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
                         }.Themed("MatText.Muted")),
                     _modeHint,
@@ -87,18 +86,18 @@ public sealed class SelectionPage : UserControl, IDrivePage
     private static string LoadKey()
     {
         var account = AccountService.Current;
-        return $"{account.Key}|{string.Join(',', account.ExcludedFolderIds)}|{SyncService.IsFileProvider}|{SyncService.SampleForSnapshots is not null}";
+        return $"{account.Key}|{account.SelectionMode}:{string.Join(',', account.Selection.FolderIds)}|{SyncService.IsFileProvider}|{SyncService.IsAppOnly}|{SyncService.SampleForSnapshots is not null}";
     }
 
     /// <summary>The ticks differ from what is saved.</summary>
-    public bool IsChanged => !_tree.Excluded.SequenceEqual(AccountService.Current.ExcludedFolderIds.Order());
+    public bool IsChanged => !_tree.Value.Equals(AccountService.Current.Selection);
 
     private void Load()
     {
         var account = AccountService.Current;
         _loadedFor = LoadKey();
         ShowHints();
-        if (SyncService.IsFileProvider)
+        if (SyncService.IsFileProvider || SyncService.IsAppOnly)
         {
             _tree.Clear();
             _card.IsVisible = _applyButton.IsVisible = false;
@@ -120,7 +119,7 @@ public sealed class SelectionPage : UserControl, IDrivePage
         _empty.IsVisible = false;
         _tree.IsLocked = AccessPolicy.IsConfigurationLocked;
         LoadSizes();
-        _ = _tree.LoadAsync(source, account.ExcludedFolderIds);
+        _ = _tree.LoadAsync(source, account.Selection);
         UpdateApply();
     }
 
@@ -145,7 +144,12 @@ public sealed class SelectionPage : UserControl, IDrivePage
 
     private void ShowHints()
     {
-        if (SyncService.IsFileProvider)
+        if (SyncService.IsAppOnly)
+        {
+            _modeHint.Show("MatDrive ist nur in der App: es gibt keinen Ordner auf diesem Computer, der abgeglichen wird – also nichts auszuwählen. Die Auswahl " +
+                           "gilt wieder, sobald MatDrive unter Einstellungen › Einbindung einen Ordner bekommt.", InfoSeverity.Info);
+        }
+        else if (SyncService.IsFileProvider)
         {
             // macOS File Provider: Finder decides what lies on this Mac – there is nothing to tick here
             _modeHint.Show("Im Finder entscheidest du selbst, was auf diesem Mac liegt: Rechtsklick › „Herunterladen“ hält eine Datei oder einen Ordner hier, " +
@@ -162,6 +166,17 @@ public sealed class SelectionPage : UserControl, IDrivePage
         }
     }
 
+    private static string AppliedText(SyncSelection selection) => selection switch
+    {
+        { IsEverything: true } => "Alle Ordner liegen auf diesem Computer, auch neue.",
+        { Mode: FolderSelectionMode.Exclude } => $"{Texts.Count(selection.FolderIds.Count, "Ordner bleibt", "Ordner bleiben")} nur auf dem Server; neue Ordner kommen dazu. " +
+                                                 "Unveränderte Kopien hier werden entfernt.",
+        _ => selection.FolderIds.Count == 0
+            ? "Kein Ordner liegt auf diesem Computer, nur die Dateien direkt in MatDrive. Unveränderte Kopien hier werden entfernt."
+            : $"Nur {Texts.Count(selection.FolderIds.Count, "ausgewählter Ordner", "ausgewählte Ordner")} {(selection.FolderIds.Count == 1 ? "liegt" : "liegen")} auf diesem Computer; neue Ordner daneben " +
+              "bleiben auf dem Server. Unveränderte Kopien hier werden entfernt.",
+    };
+
     private void UpdateApply() =>
         _applyButton.IsEnabled = AccountService.IsSignedIn && !AccessPolicy.IsConfigurationLocked && _card.IsVisible;
 
@@ -171,9 +186,8 @@ public sealed class SelectionPage : UserControl, IDrivePage
     /// </summary>
     private async Task ApplyAsync()
     {
-        var excluded = _tree.Excluded;
-        var before = AccountService.Current.ExcludedFolderIds.ToHashSet();
-        var unsynced = SyncService.UnsyncedLocalFiles(excluded.Where(id => !before.Contains(id)));
+        var selection = _tree.Value;
+        var unsynced = SyncService.UnsyncedLocalFiles(selection);
         if (unsynced.Count > 0)
         {
             var examples = string.Join(", ", unsynced.Take(3));
@@ -188,12 +202,10 @@ public sealed class SelectionPage : UserControl, IDrivePage
 
         try
         {
-            SettingsService.SetExcludedFolders(excluded);
+            SettingsService.SetSelection(selection);
             _loadedFor = LoadKey();
             SyncService.Kick();
-            _message.Show(excluded.Count == 0
-                ? "Alle Ordner liegen auf diesem Computer."
-                : $"{Texts.Count(excluded.Count, "Ordner bleibt", "Ordner bleiben")} nur auf dem Server. Unveränderte Kopien hier werden entfernt.", InfoSeverity.Success);
+            _message.Show(AppliedText(selection), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {

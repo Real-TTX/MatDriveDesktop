@@ -52,15 +52,21 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
   - **Errors:** an item error is noted (`Problems`, a line in Aktivität once) and skipped; 412 → conflict copy; 409 on a new file → retried after a listing; 507 →
     uploads paused until the quota has room again (`QuotaRecheck`); 401 → confirmed by a fresh request (`GetQuotaAsync`), then `SignedOut` (the app marks the
     account `IsExpired`; the secret is only removed when the person signs out); network errors → state Offline, retry with back-off (5 … 60 s).
-  - **Selective sync:** `AccountSettings.ExcludedFolderIds` = the **minimal set of excluded folders** (the top-most unticked ones), honoured at any depth
-    by `RemoteTree`; everything else syncs, also folders that appear later inside an included or partial folder (like Dropbox – there is deliberately no
-    "Neue Ordner automatisch synchronisieren" switch: the model stores only exclusions). A deselected folder's unchanged copies are removed here (they are
-    on the server), changed and new files stay (not synced any more; `SyncEngine.UnsyncedLocalFiles` names them, Auswahl asks first); ticking it again
-    downloads it. The tri-state tree: `Business/FolderSelection` (checked / unchecked / partial ↔ exclusions: unticking excludes the folder and drops the
-    exclusions below it; ticking a folder inside an excluded one removes that exclusion and excludes the siblings on the way down instead, so "only
-    `Projekte/A`" = `[other top folders, Projekte/B, Projekte/C]`; a click on a partial folder ticks it fully; a partial folder is itself synced, its loose
-    files too), loaded lazily by `IFolderSource` (`ServerFolderSource`: `GET /items?parentId=` folders first, page by page; `GET /items/{id}` ancestors
-    so stored exclusions show as partial ticks at once; `ListFolderSource` for the sample), sizes by `FolderSizes` (the engine's mirror, else one listing
+  - **Selective sync:** `AccountSettings.Selection` (`Models/SyncSelection`) in one of two models – the switch **"Neue Ordner automatisch synchronisieren"**
+    (`AccountSettings.SelectionMode`): **on** (`Exclude`, the default and every setting of 0.1.6 and older – the migration is the default value) =
+    `ExcludedFolderIds`, the **minimal set of excluded folders** (the top-most unticked ones): everything else syncs, also folders that appear later anywhere
+    outside an excluded folder (like Dropbox); **off** (`Include`) = `IncludedFolderIds`, the minimal set of fully ticked folders: the folders above them are
+    partial (synced, their loose files too), a folder that appears later inside a ticked folder syncs, one beside them (at the top, in a partial folder) does not.
+    Loose files at the top are always synced. `RemoteTree` honours both at any depth (a folder *holds* Decide / Everything / Nothing); a folder made or moved
+    here at the top or into a partial folder while the switch is off is included by the engine (`SyncOptions.IncludeFolder` → `SettingsService.IncludeFolder`,
+    kept in memory by the engine until the settings name it), so it is not deselected right after its upload. A deselected folder's unchanged copies are
+    removed here (they are on the server), changed and new files stay (not synced any more; `SyncEngine.UnsyncedLocalFiles(selection)` names them, Auswahl asks
+    first); ticking it again downloads it. The tri-state tree: `Business/FolderSelection` (the same ticks in both models: unticking drops the ids below and marks
+    the folder; ticking a folder inside an unticked one – exclusion model – or unticking one inside a ticked one – inclusion model – makes the marked folder
+    above partial and marks the siblings on the way down instead, so "only `Projekte/A`" = `[other top folders, Projekte/B, Projekte/C]` or `[Projekte/A]`; a
+    click on a partial folder ticks it fully; `SetMode` turns one model into the other with the same ticks after `FoldersToLoadForModeChange` – the folders
+    inside every partial folder – are loaded; `Controls/FolderTree` has the switch under the tree, `SetModeAsync` loads them), loaded lazily by `IFolderSource` (`ServerFolderSource`: `GET /items?parentId=` folders first, page by page; `GET /items/{id}` ancestors
+    so stored ids show as partial ticks at once; `ListFolderSource` for the sample), sizes by `FolderSizes` (`SelectedBytes(selection)`; the engine's mirror, else one listing
     of the feed from 0 / folder by folder).
   - **Bandwidth:** `BandwidthLimiter` (token bucket) per direction, shared by all transfers, from `AppSettings.Upload/DownloadLimitKilobytes`.
 - **The local side is an interface: `Sync/ILocalReplica`**. `FullSyncReplica` keeps every file (plain folder, `FileSystemWatcher`, `.matdrive-part` downloads,
@@ -83,28 +89,53 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
   `changed` (activity from the feed, kind `Changed`), asks `list` while `userEnabled` is false (`SyncService.FinderNeedsEnabling`: Übersicht card + tray item
   opening `FileProviderMode.SettingsUrl`); `SyncService.Folder` = the domain's folder; sign-out → `remove-domain` + `clear-account`. Tests use `FakeFpctl`
   (`FileProviderMode.ControlForTests`), never the real helper.
+- **How MatDrive appears ("So erscheint MatDrive auf diesem Computer", `AppSettings.Integration`, `Business/IntegrationService`):** **`Integrated`** "Im
+  Explorer / Finder (empfohlen)" (the default: Windows' cloud folder – files on demand or every file –, macOS' File Provider when the signed app has it, else the
+  plain folder), **`PlainFolder`** "Normaler Ordner" (the full sync into a plain folder, no shell integration: `FilesOnDemand.CreateReplica` registers no sync
+  root, `SyncService.Start` adds no File Provider domain even when the helper exists), **`AppOnly`** "Nur in der App" (no local folder, no engine: only
+  `AppFiles`). Chosen in the setup's first step and in Einstellungen › **Einbindung** (the tab was "Ordner"); `SettingsService.Update` never changes it –
+  only `IntegrationService.ChangeAsync` (after `Describe`: the confirm dialog's words, what is downloaded, a space warning, files not uploaded) and the setup.
+  Switching: Explorer → Normaler Ordner downloads what was only online first (the sync root stays with the root pinned while `FilesOnDemand.ReleasePending`;
+  `SyncService` looks every 15 s / at "Aktuell" with `PlaceholderReplica.CountOnlineOnly` and restarts, then `CreateReplica` releases it; a release that
+  removed files resets the state database, else they would look deleted here); File Provider → Normaler Ordner removes the domain and syncs the account's
+  folder from scratch; Normaler Ordner → Explorer converts (`PlaceholderReplica` commits the plain files), on macOS the domain is added and the plain folder
+  stays; anything → Nur in der App asks what happens to the folder (`FolderAfterAppOnly`: keep – Windows: released, what was only online goes – or the system's
+  trash), deletes the state database; Nur in der App → a folder opens the setup with the choice preset (`SetupCoordinator.Show(owner, integration)`: folder,
+  selection), `ChangeAsync` checks the account's folder (merged) and starts from scratch. Another folder in the settings (`SyncService.ChangeFolderAsync`) also
+  starts from scratch (the base of the old folder means nothing in the new one).
+- **Files in the app (`Business/AppFiles`, `SyncService.Files`, every mode while signed in and set up – the coming "Dateien" page uses it):** `ListAsync(folderId)`,
+  `OpenAsync(itemId | DriveItem)` → `OpenedFile(Path, ItemId, FromCache, IsOffline)` = downloaded into `<data>/cache/<account key>/<item id>/<name>` (a part file
+  `name.<etag hash>.matdrive-part` resumed with a range, SHA-256 checked; the copy is used again while the server has that version or while it has a change
+  here; offline the last copy), `UploadNewAsync(localFile, folderId)` (a free name), `Files`/`CacheBytes`/`PendingChanges`, `Cleanup()` (LRU above
+  `AppSettings.AppCacheLimitMegabytes`, default 5 GB; never a changed file or one opened in the last 10 minutes), `Clear()` ("Leeren"), `Discard` at
+  sign-out (changes not uploaded go into the trash). A watcher + a look every 30 s (`SyncOnceAsync`): a file saved there goes up with `If-Match` of its
+  version (in pieces above 64 MB); 412 → the person's version goes up as `Name (Konflikt von <PC> …).ext` next to the original and the file follows the copy;
+  404 → up again under its name (its folder or the top); 507/errors wait; offline → `Offline – n Änderungen warten`; 401 confirmed → signed out; a file a
+  program wrote back after a clean-up (not in `index.json`) goes up as a conflict copy. In "Nur in der App" its status is MatDrive's ("Nur in der App – nichts
+  wird abgeglichen", the space every 10 minutes), its activity joins Aktivität; there is no pause (`SyncService.IsPaused` is false).
 - **The setup ("Einrichtung", `Business/SetupService`, `Setup/SyncSetupWindow`, `Setup/SetupCoordinator`):** after the first sign-in and after signing in to
   another account (`AccountService.Complete` sets `AccountSettings.SetupCompleted = false`; the same account signed in again keeps its value) **nothing
   syncs** until it is done: `SyncService.Start` refuses, the state is `SyncState.SetupRequired` ("Einrichtung nicht abgeschlossen": title bar, Übersicht
   card "Einrichtung fortsetzen", tray item and a ring-with-dot tray picture). `null` = settings of 0.1.4 and older → counts as done (updates never
-  interrupt a running installation). Steps in MatDesktop's setup-window look (header, Schritt n von m, footer: primary, Zurück, Später): **Ordner**
+  interrupt a running installation). Steps in MatDesktop's setup-window look (header, Schritt n von m, footer: primary, Zurück, Später), following the first choice: **So erscheint MatDrive** (`IntegrationService.Options`; "Nur in der App" leaves only the summary), **Ordner**
   (`FolderRules.Check`: full path, not a drive, not the data folder, not a system folder – Windows, programs, ProgramData, AppData, ~/Library, /System …,
   inside or around –, not the home or the folder of all homes itself, not inside or around another cloud's folder – OneDrive env vars, Dropbox, iCloud,
   Google Drive, `CloudSyncRoot.ForeignRoots` –; a folder that is not empty is merged (equal files adopted by SHA-256, the rest uploaded); Windows: the
-  note when the drive cannot do files on demand), **Was synchronisieren** (Alles / Nur ausgewählte Ordner with `Controls/FolderTree`), Windows only
-  **Dateien bei Bedarf / Alle Dateien herunterladen**, **Zusammenfassung** (folder, "n Ordner: …", `SetupService.Estimate`: what is downloaded –
+  note when the drive cannot do files on demand), **Was synchronisieren** (Alles / Nur ausgewählte Ordner with `Controls/FolderTree` and its switch "Neue Ordner automatisch
+  synchronisieren"), Windows "Im Explorer" only **Dateien bei Bedarf / Alle Dateien herunterladen**, **Zusammenfassung** (folder, "n Ordner: …", `SetupService.Estimate`: what is downloaded –
   0 with placeholders – against `FolderRules.FreeBytes`, a warning when it does not fit) → "Synchronisierung starten" = `SetupService.Complete(plan)`
   (`SettingsService.ApplySetup`; under LockConfiguration only the flag) + `SyncService.RestartAsync`. macOS File Provider: only an explanation step
   ("MatDrive im Finder") and the summary. The installer stays generic (MatLauncher knows only its switches; nobody is signed in at install time).
 - **The app's sync** (`Business/SyncService`, static): the engine of the signed-in account (or the File Provider session), `Status`/`Activity`/`RecentChanges`, Pause (30 min / 2 h / bis morgen
-  06:00 / until Fortsetzen: `AppSettings.PausedUntil`, a timer resumes), the limits, the answer of the guard, `FolderSource` (the tree of Auswahl and the setup), `FolderSizes`/`FolderSizesAsync`, `UnsyncedLocalFiles`. `SampleForSnapshots`
+  06:00 / until Fortsetzen: `AppSettings.PausedUntil`, a timer resumes), the limits, the answer of the guard, `FolderSource` (the tree of Auswahl and the setup), `FolderSizes`/`FolderSizesAsync`, `UnsyncedLocalFiles`, `IsAppOnly`, `Files` (AppFiles), `ChangeFolderAsync`, `DeleteStateDb`. `SampleForSnapshots`
   shows `SampleData` instead of an engine (snapshots, UI tests, self test).
 - **Tray-first** (`App.Start`): `--autostart` (sign-in, `AutostartService`) and `--tray` (after the setup and an update) start hidden – except the very first start
   (`AppSettings.WindowShownOnce`: the window opens once, on the sign-in page when nobody is signed in – the sign-in then opens the setup; a start with the setup still open shows it again) and after an update asked for in the window. The installer
   option **"Beim Anmelden starten" is on by default** (`src/MatDriveDesktop.Core/installer.json` `autostart.default: true`; CI puts it into the update manifest as
   `installer`, MatLauncher's install dialog reads it and passes `--autostart=yes|no`). The tray (`Tray/TrayIcon`, MatDesktop's `MatTray`): TRAY-01 order with
   MatDrive's own items – MatDrive-Ordner öffnen, Im Browser öffnen, (Anmelden …), the last 5 changes (a click shows the file), Pausieren 30 Minuten / 2 Stunden /
-  bis morgen or Fortsetzen. The icon (`Tray/TrayIcons`): the mark with the state as a dot at the bottom right with a sign cut out (check, turning arrows – 4
+  bis morgen or Fortsetzen; "Nur in der App": the state "Nur in der App", no folder item, no pause, a change opens the window (also the Übersicht: "Nur in der
+  App" / "Kein Ordner", no Ordner-öffnen, Jetzt-abgleichen or Pause buttons; the title bar opens the Übersicht). The icon (`Tray/TrayIcons`): the mark with the state as a dot at the bottom right with a sign cut out (check, turning arrows – 4
   pictures while syncing –, pause, dash = offline, ! = error, ring = not signed in, ring with a dot = setup not done), coloured on Windows, a template image (black) on macOS, drawn at run time.
   Notifications only for what the person did not cause (TRAY-04): sign-in expired, mass delete waiting, space full, files arrived (opt-in).
 
@@ -118,17 +149,23 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
   versions/ETags, If-Match 428/412, 409, uploads in pieces, 507, 401, the feed with reset, the wait, device sign-in) with real folders in the temp folder:
   both ways, adopt equal files, conflicts (also 412 between plan and upload), moves both ways (files, folders), deletes into the trash both ways, the guard
   (restore / delete), ignored and refused names, chunked upload resumed after a break and a restart, a download resumed from its part file, 507, 401, offline,
-  feed reset, no feed, selective sync, restart on the state database, the loop picking up changes on its own, pause. `AccountTests` (detection, browser
-  sign-in of a MatDrive, app password, SyncService start/pause/sign-out, folder rules, policy), `SetupTests` (the tri-state ticks → exclusions: only A, A and B, nested partial, everything,
-  nothing, the same ticks when the tree opens again; the server's folders page by page and their ancestors; sizes from the feed / folder by folder; the
+  feed reset, no feed, selective sync (also without "Neue Ordner automatisch synchronisieren": new folders beside the chosen ones stay away, inside
+  them they come, folders made or moved here are included), restart on the state database, the loop picking up changes on its own, pause. `AccountTests` (detection, browser
+  sign-in of a MatDrive, app password, SyncService start/pause/sign-out, folder rules, policy), `SetupTests` (the tri-state ticks → exclusions and inclusions: only A, A and B, nested partial, everything,
+  nothing, the same ticks when the tree opens again, the switch both ways, sizes of an inclusion, 0.1.6 settings migrated, a setup without new folders end to end; the server's folders page by page and their ancestors; sizes from the feed / folder by folder; the
   estimate; the folder rules; the setup flag: no engine before it is done, 0.1.4 settings count as done, the same account keeps it, LockConfiguration;
   files not uploaded named before a deselection and kept), `SetupUiTests` (the wizard against `FakeDriveServer` step by step: a system folder refused, a
   full folder merged, "only Projekte/A" in the tree, all files, the summary and its warning, then the engine; closed early: title bar, card, tray; every
   step light/dark), `UiTests` (headless pages light/dark, keys, the guard, sign-in,
   Auswahl (the tree, its partial ticks, arrows/space/enter), Aktivität, snapshot, word mark, version, tray menu and pictures, no own colours, the copies unchanged), `PlatformTests` (setup, autostart, updates),
+  `AppFilesTests` (open into the cache and again from it, a range resume, an edit up with If-Match, 412 → conflict copy that the file follows, deleted there →
+  up again, offline, the cache limit, a stray file, sign-out into the trash, a new file with a free name), `IntegrationTests` (→ Nur in der App kept / trashed,
+  back to a folder merged, Explorer ↔ Normaler Ordner, the policy, the setup with Nur in der App, another folder from scratch), `IntegrationUiTests` (the
+  switch in Auswahl, Nur in der App in Übersicht/title bar/tray/Einbindung, the setup with Nur in der App and a plain folder),
   `UpdateChannelTests`, `FileProviderTests` (the macOS File Provider mode with a fake `matdrive-fpctl` against `FakeDriveServer`), `CloudFilesTests` (identity, mode decision, pins, callback paths, 4 KB pieces, settings words; with **`MATDRIVE_TEST_CFAPI=1`** on
-  Windows three tests against the real Cloud Files API in `%TEMP%`: WinRT and Cf registration, hydration/pins/dehydration/uploads/deletes/renames, the app's
-  conversion of a full-sync folder, "Alle Dateien herunterladen" and the release at sign-out – run it locally after touching `PlaceholderReplica`).
+  Windows four tests against the real Cloud Files API in `%TEMP%`: WinRT and Cf registration, hydration/pins/dehydration/uploads/deletes/renames, the app's
+  conversion of a full-sync folder, "Alle Dateien herunterladen" and the release at sign-out, Explorer → Normaler Ordner (what was only online downloaded
+  first, then released) → Explorer → Nur in der App – run it locally after touching `PlaceholderReplica`).
   `MATDRIVE_SCREENSHOTS=<folder>` keeps screenshots of the UI tests.
 - **End-to-end check** (`LiveServerTests`, skipped unless `MATDRIVE_E2E_URL`, `MATDRIVE_E2E_EMAIL`, `MATDRIVE_E2E_PASSWORD` (an app password or the account's
   password) and for the browser sign-in `MATDRIVE_E2E_ACCOUNT_PASSWORD` are set): two engines against a real standalone MatDrive in a folder of their own
@@ -139,12 +176,13 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
   registration). Passed on 14.12.2026 against MatDrive dev `ead9c7e` (feed, wait, device sign-in).
 - **Snapshots:** `dotnet run --project src/MatDriveDesktop -- --snapshot docs/images` draws every window headless (light, dark, 1x) from `SampleData` (Anna at
   matcloud.info, two transfers, the last changes, one refused name) with the clock 30.11.2026 14:32, version 1.0.0, computer ANNA-PC: `setup-*`,
-  `main-{overview,activity,selection,account,folder,settings,about,folded,massdelete,signin,signin-code,setuprequired}`, `wizard-{folder,selection,files,summary}`
+  `main-{overview,activity,selection,account,folder,settings,about,folded,massdelete,apponly,apponly-settings,signin,signin-code,setuprequired}`,
+  `wizard-{integration,folder,selection,files,summary,summary-apponly}`
   (`files` Windows only; the free space pinned to 200 GB), `toast`, `tray-<state>-{windows,macos}`. A new page:
   add it to `Snapshot.cs` – and look at the pictures.
 - `MatDrive.exe --self-test <report>` checks the published (trimmed) program: JSON (settings, manifest, drive API with enums by name), SQLite (state database),
   the local side (scan, SHA-256, a download through a part file), install options, token store, COM shortcut, every window and the tray pictures. CI runs it.
-- `MATDRIVE_DATA_DIR=<folder>` runs an own instance with its own data (settings, state database). Set the folder in Einstellungen › Ordner first.
+- `MATDRIVE_DATA_DIR=<folder>` runs an own instance with its own data (settings, state database). Set the folder in Einstellungen › Einbindung first.
 - **The MatCloud contract** (`src/MatDriveDesktop.Core/MatCloud/`, 1.33.0) is a COPY: never edit it here. Change it in MatCloud and copy it again with
   `node ../MatCloud/tools/contract-copy.js src/MatDriveDesktop.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it. Only the routes a
   standalone MatDrive has alone (device sign-in, info) are MatDrive Desktop's own (`Drive/DriveModels.cs`).
@@ -161,13 +199,15 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
 ```
 src/MatDriveDesktop.Core       (no UI) models, business layer (static classes), the drive client, the sync engine, infrastructure, platform code
   MatCloud/                    COPY of MatCloud's contract 1.33.0 (DriveContract incl. the feed, MatCloudClient, device sign-in, CloudHandoff)
-  Models/                      AppSettings (+ AccountSettings: kind, server, user, device, folder, ExcludedFolderIds, SetupCompleted, IsExpired; ServerKind), BusinessException, InstallerConfig
+  Models/                      AppSettings (+ Integration, AppCacheLimitMegabytes; IntegrationMode; AccountSettings: kind, server, user, device, folder, SelectionMode,
+                               Excluded/IncludedFolderIds, Selection, SetupCompleted, IsExpired; ServerKind), SyncSelection (+ FolderSelectionMode), BusinessException, InstallerConfig
   Drive/                       DriveClient (HTTP of /api/v1/drive, Bearer or Basic, ranges, If-Match, uploads, feed, wait, device sign-in, info; BandwidthLimiter),
                                DriveModels (DriveRoutes, standalone sign-in records, DriveCredentials, DriveApiException)
   Sync/                        SyncEngine (+ SyncOptions, PassResult, the loop, the waiter, status, activity), SyncPass (one pass), RemoteTree, StateDb,
                                ILocalReplica (+ IRecycleBin), FullSyncReplica, PlaceholderReplica (Windows files on demand), CloudFilesRules (+ PlaceholderIdentity,
                                LocalMode, the pure rules), SyncRules (IgnoreRules, NameRules, SyncPath), SyncModels (+ RemoteContent)
-  Business/                    AccountService, SyncService, SetupService (+ SetupPlan, SpaceEstimate), FolderRules, FolderSelection, FolderSource
+  Business/                    AccountService, SyncService, IntegrationService (+ IntegrationOption, IntegrationChange, FolderAfterAppOnly), AppFiles (+ AppFilesOptions,
+                               CachedFile, OpenedFile), SetupService (+ SetupPlan, SpaceEstimate), FolderRules, FolderSelection, FolderSource
                                (IFolderSource, ServerFolderSource, ListFolderSource), FolderSizes, FilesOnDemand (+ LocalModeText), FileProviderMode + FileProviderSession (macOS), SettingsService, SecretService, SampleData, AccessPolicy (LockConfiguration,
                                DisableCloud, DisableUpdates), AutostartService, InstallService, InstallerOptions, UpdateService, MacAppBundle
   Infrastructure/              CloudClient (MatCloud sign-in), SettingsStore, TokenStore (DPAPI / Keychain), AppPaths, AppInfo, AppClock, Log, ProblemReports, ProcessRunner
@@ -178,13 +218,13 @@ src/MatDriveDesktop            (Avalonia app, MatDrive.exe)
   MainWindow                   MatTitleBar (the state in the middle: pause / resume / sign in), MatNav: Übersicht, Aktivität, Auswahl; Einstellungen; foot: the account,
                                version = Info; Ctrl/Cmd+1…3, +, settings, +B fold; closing goes through CloseToTrayOrExit
   Pages/                       OverviewPage (tiles: state, space, account, folder; on its way; last changes; the guard's question; welcome; "Einrichtung fortsetzen"), ActivityPage (DataTable,
-                               filter), SelectionPage (the folder tree), SettingsPage (Konto | Ordner | Bandbreite | Allgemein | Updates | Erweitert), AboutPage (Info)
+                               filter), SelectionPage (the folder tree), SettingsPage (Konto | Einbindung | Bandbreite | Allgemein | Updates | Erweitert), AboutPage (Info)
   Tray/                        TrayIcon (MatTray, the menu), TrayIcons (the pictures of the states)
   Controls/ Dialogs/ Setup/    from ThixGlide: PageLayout, DataTable, ListToolbar, InfoBar, StatTile, TilePanel, ActionBar, IconLabel, FormErrors; ConfirmDialog,
                                ProblemReportDialog; MatDriveSetup (the Windows installer). Own: FolderTree (+ FolderTreeRow, TriStateCheckBox),
                                SyncSetupWindow (the setup after the sign-in) and SetupCoordinator (one at a time)
   TrayBehavior, UpdateCoordinator, UiWatchdog, Ui, Texts, Snapshot, SelfTest
-tests/MatDriveDesktop.Tests    EngineTests, AccountTests, SetupTests, SetupUiTests, UiTests, PlatformTests, UpdateChannelTests, CloudFilesTests, FileProviderTests (+ FakeFpctl),
+tests/MatDriveDesktop.Tests    EngineTests, AccountTests, SetupTests, SetupUiTests, AppFilesTests, IntegrationTests, IntegrationUiTests, UiTests, PlatformTests, UpdateChannelTests, CloudFilesTests, FileProviderTests (+ FakeFpctl),
                                LiveServerTests; FakeDriveServer, TestData (+ TestComputer, FolderRecycleBin)
 ```
 

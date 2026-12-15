@@ -98,8 +98,8 @@ ThixGlide. Two projects + tests: `src/MatDriveDesktop.Core` (no UI), `src/MatDri
 - Tray icon states: aktuell (check), synchronisiert (arrows, animated), pausiert, offline, Fehler, nicht angemeldet. Tray menu: MatDrive-Ordner öffnen,
   Im Browser öffnen, the last 5 changes, Pause 30 min / 2 h / bis morgen / Fortsetzen, Einstellungen …, Beenden.
 - Window pages: Übersicht (state, space used/total, account, folder), Aktivität (list of transfers and changes, errors), Auswahl (selective sync: the folder tree with tri-state ticks, see "First-start setup" below;
-  with files on demand a hint that Explorer's "Immer auf diesem Gerät behalten" keeps a folder here), Einstellungen (Konto/Server, Ordner with "Dateien bei
-  Bedarf" / "Alle Dateien herunterladen", Bandbreite, Autostart, Updates, Info).
+  with files on demand a hint that Explorer's "Immer auf diesem Gerät behalten" keeps a folder here), Einstellungen (Konto/Server, Einbindung with
+  "So erscheint MatDrive", the folder, "Dateien bei Bedarf" / "Alle Dateien herunterladen" and the cache of the app, Bandbreite, Autostart, Updates, Info).
 
 ### Sync engine (`Core/Sync`)
 
@@ -171,7 +171,7 @@ As built (14.12.2026, `Sync/PlaceholderReplica`, `Platform/Windows/CloudFiles`, 
 - **Removed on the server:** a dehydrated placeholder is deleted (its bytes were never here; the server has its trash), a hydrated one is reverted
   (`CfRevertPlaceholder`) and goes into the recycle bin as a plain file.
 - **Modes** (`CloudFilesRules.Decide`): "Dateien bei Bedarf" (default) or "Alle Dateien herunterladen" (= the same sync root with the root pinned recursively;
-  switching back unpins it, the files stay). Full sync with a note in Einstellungen › Ordner when Windows is older than 1809, the volume is not NTFS, the folder
+  switching back unpins it, the files stay). Full sync with a note in Einstellungen › Einbindung when Windows is older than 1809, the volume is not NTFS, the folder
   is on a network drive, or the registration/connection throws.
 - **Release** (`FilesOnDemand.Release`, at sign-out, a folder change and the setup's `--uninstall`): files only online are deleted, the rest reverted to plain
   files, then the sync root unregistered (WinRT and Cf) – the folder stays a normal folder with what was on this computer.
@@ -211,7 +211,7 @@ As built in the .NET app (14.12.2026, `Business/FileProviderMode`, `Business/Fil
 - **`userEnabled: false`** → status Error with `FileProviderMode.EnableHint`, Übersicht's card "MatDrive im Finder einschalten" + "Systemeinstellungen öffnen"
   (`x-apple.systempreferences:com.apple.LoginItems-Settings.extension`), the tray item "MatDrive im Finder einschalten …"; `list` is asked every 15 s until it is
   on. A domain that vanished (exit code 3) is added again; a failing helper shows its error and is retried with back-off.
-- **Pages:** Einstellungen › Ordner shows the Finder folder (no "Ändern …", the text explains Finder's "Herunterladen" / "Download entfernen"); Auswahl has no
+- **Pages:** Einstellungen › Einbindung shows the Finder folder (no "Ändern …", the text explains Finder's "Herunterladen" / "Download entfernen"); Auswahl has no
   ticks, only that explanation; Aktivität lists the feed's changes.
 - **Sign-out:** `remove-domain <id>` (default: macOS keeps changes not uploaded yet in a folder it names – logged) and `clear-account`.
 - Tests: `FileProviderTests` (decision, every helper command and answer with a fake runner, account JSON on stdin, the app against `FakeDriveServer` with a fake
@@ -231,8 +231,11 @@ signed in at install time, so the server's folders cannot be chosen there). Inst
      ProgramData, AppData; macOS /System, /Library, /usr …, ~/Library – themselves, inside or around), the home and the folder of all homes, a folder
      inside or around another cloud's (OneDrive, Dropbox, iCloud, Google Drive, every sync root another provider registered with Windows). A folder that
      is not empty is merged (said on the step and in the summary). Windows: a drive without files on demand (FAT/exFAT, network) says so – every file.
-  2. **Was synchronisieren** – "Alles in MatDrive" (default) or "Nur ausgewählte Ordner" with the folder tree.
-  3. Windows only: **Dateien bei Bedarf** (default) or **Alle Dateien herunterladen**.
+  0. **So erscheint MatDrive auf diesem Computer** (15.12.2026) – Im Explorer / Finder, Normaler Ordner or Nur in der App (then only the summary);
+     see "How MatDrive appears" below.
+  2. **Was synchronisieren** – "Alles in MatDrive" (default) or "Nur ausgewählte Ordner" with the folder tree and the switch "Neue Ordner automatisch
+     synchronisieren".
+  3. Windows "Im Explorer" only: **Dateien bei Bedarf** (default) or **Alle Dateien herunterladen**.
   4. **Zusammenfassung** – folder, selection ("Alles", "1 Ordner: Projekte/A"), files, and what is downloaded (0 with placeholders) against the free space
      of the folder's drive (a warning when it does not fit, with 10 % / at most 1 GB kept free); "Synchronisierung starten".
   - macOS with the File Provider: Finder decides – the setup only explains it, then the summary.
@@ -241,13 +244,66 @@ signed in at install time, so the server's folders cannot be chosen there). Inst
 - **The folder tree** (one control for the setup and Auswahl): loaded lazily from the server (`GET /api/v1/drive/items?parentId=`, folders first, page by
   page), so it works before the engine ever ran; tri-state boxes (ticked / not / partly) to any depth; "Alle auswählen" / "Keine"; sizes from the
   engine's mirror or, in the setup, from one listing of the feed from 0; keys ↑ ↓ ← → Space Enter.
-- **The model stays an exclusion list** – the minimal set of excluded folder ids. Unticking a folder excludes it (and forgets exclusions below it);
-  ticking a folder below an excluded one removes that exclusion and excludes its siblings on the way down: "only `Projekte/A`" = all other top folders +
-  `Projekte/B` + `Projekte/C`. A partial folder is synced itself (its loose files too). New folders that appear later inside an included or partial
-  folder are synced (as Dropbox does). A switch "Neue Ordner automatisch synchronisieren" was **not** built: it would need an inclusion list per partial
-  folder and the engine to exclude new folders on its own – not a clean fit for the exclusion model.
+- **The model: exclusions or – without "Neue Ordner automatisch synchronisieren" – inclusions** (decided and built 15.12.2026, the owner: "zukünftige
+  Ordner syncen" – build the missing things). The switch sits under the tree (in the setup only with "Nur ausgewählte Ordner"; "Alles" brings new folders
+  anyway). **On** (the default, and every installation of 0.1.6 and older – no migration needed, the missing value is "on"): the minimal set of excluded
+  folder ids, as before – unticking a folder excludes it (and forgets exclusions below it); ticking a folder below an excluded one removes that exclusion and
+  excludes its siblings on the way down: "only `Projekte/A`" = all other top folders + `Projekte/B` + `Projekte/C`; new folders appear anywhere outside an
+  excluded folder and are synced (as Dropbox does). **Off**: the minimal set of *included* (fully ticked) folder ids – "only `Projekte/A`" = `[Projekte/A]`;
+  `Projekte` is partial (synced itself, its loose files too); a new folder inside `Projekte/A` comes, a new `Projekte/D` or a new folder at the top does not.
+  Said in the UI: "Neue Ordner in ausgewählten Ordnern kommen immer mit. Neue Ordner daneben – ganz oben in MatDrive oder in einem nur teilweise ausgewählten
+  Ordner – kommen nur, wenn dieser Schalter an ist. Dateien direkt in MatDrive sind immer hier." Turning the switch keeps the ticks: the folders inside every
+  partial folder are loaded, then the other model's minimal set is written. A folder the person makes (or moves) here at the top or in a partial folder while
+  the switch is off is included by the engine at once – it would otherwise be deselected right after its upload.
 - **Deselecting** never loses data (the engine removes only unchanged copies; changed and new files stay here, not synced any more). Auswahl names the
   files that are not uploaded yet and asks before it saves.
+
+## How MatDrive appears on this computer (owner, 15.12.2026)
+
+The owner: "Kann man das auch so bauen, dass man alles über die App bedienen kann und keine Explorer-Integration hat? Beides möglich?" – Yes, three ways
+(`AppSettings.Integration`), chosen in the setup's first step ("So erscheint MatDrive auf diesem Computer") and in Einstellungen › **Einbindung** (the tab
+was "Ordner"):
+
+| Choice | Windows | macOS |
+| --- | --- | --- |
+| **Im Explorer / Finder (empfohlen)** (default) | cloud sync root: files on demand or every file, navigation pane, status of each file, (later) the context menu | the File Provider when the signed app has it, else the plain folder `~/MatDrive` |
+| **Normaler Ordner** | full sync into a plain folder, no sync root registered | full sync of `~/MatDrive`, no File Provider domain even when the helper exists |
+| **Nur in der App** | no local sync folder, the engine does not run; files are opened, uploaded, shared in the app (the coming "Dateien" page) | the same |
+
+Switching is safe for the person's files (`IntegrationService`, the confirm dialog says what happens before):
+
+- **Explorer → Normaler Ordner:** everything that was only online is downloaded first (the sync root stays, its root pinned like "Alle Dateien
+  herunterladen"; the dialog names how many files and bytes, and warns when they do not fit), then the folder is released – placeholders become plain files,
+  the sync root and its navigation pane entry go. Until then Einstellungen › Einbindung says so; after a restart of MatDrive it goes on where it was.
+- **Finder (File Provider) → Normaler Ordner:** the domain goes (macOS keeps changes not uploaded yet in a folder it names), then MatDrive downloads the
+  selection into the account's folder (default `~/MatDrive`).
+- **Normaler Ordner → Explorer:** the folder becomes a cloud folder, its files stay as they are (converted to placeholders in sync). macOS: the domain is
+  added, the plain folder stays as it is, no longer connected.
+- **A folder → Nur in der App:** asks what happens to the folder – **keep** it (default; plain files, no longer connected – Windows: what was only online goes
+  from it, it is on the server) or move it into the system's **trash**; files not uploaded yet are named first. The sync stops, the state database goes.
+- **Nur in der App → a folder:** the setup's steps again (folder, selection, Windows' files on demand) with the choice preset; a folder that is not empty is
+  merged (equal files adopted).
+- **Another folder** in Einbindung starts from scratch too (the state of the old folder means nothing in the new one).
+
+"Nur in der App" in the window and the tray: the state "Nur in der App – nichts wird abgeglichen" (or what the cache does: "Lade 1 Änderung hoch …",
+"Offline – 1 Änderung wartet"); no "MatDrive-Ordner öffnen", no "Jetzt abgleichen", no pause (there is nothing to pause: what is saved goes up at once);
+"MatDrive öffnen" opens the window; Auswahl explains that there is nothing to choose; the Übersicht shows "Kein Ordner" and the space of the account.
+
+### Files in the app (`Business/AppFiles`, for the "Dateien" page)
+
+The page that browses the server (built next) uses `SyncService.Files` (there whenever an account is signed in and set up, in every mode):
+
+- `ListAsync(folderId)` – every item of a folder, folders first. `OpenAsync(itemId)` / `OpenAsync(DriveItem)` → `OpenedFile(Path, ItemId, FromCache,
+  IsOffline)`: the file is downloaded into the cache `<data>/cache/<account key>/<item id>/<name>` (through `<name>.<version>.matdrive-part`, resumed with a
+  range after a break, checked against the SHA-256) and its path handed to the program; the copy is used again while the server has that version (or while it
+  has a change here waiting); offline the last copy opens (`IsOffline`), a file never opened says "Keine Verbindung …". `UploadNewAsync(file, folderId)` puts a
+  file of the computer into a folder (a taken name gets a number).
+- A watcher on the cache (and a look every 30 s): what a program saves goes up with `If-Match` of the version it came from. Changed on the server meanwhile
+  (412) → the person's version goes up as `Name (Konflikt von <PC> <Datum>).ext` next to the original, and the file follows the copy from then on; deleted on the
+  server (404) → up again under its name. A failed upload (space full, offline) waits and is tried again – an edit is never lost; a file a program writes back
+  after a clean-up goes up as a conflict copy.
+- The cache keeps at most 5 GB (Einbindung: 1 … 50 GB) – the files opened longest ago go first, never a changed one or one opened in the last minutes;
+  "Leeren" removes every file in sync. Signing out empties it (changes not uploaded go into the system's trash).
 
 ## Releases and the launcher
 

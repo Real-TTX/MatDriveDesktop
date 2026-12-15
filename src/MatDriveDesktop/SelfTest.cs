@@ -52,6 +52,15 @@ internal static class SelfTest
             var read = SettingsService.Get();
             Ensure(read is { Theme: ThemeChoice.Dark, UploadLimitKilobytes: 512 }, "settings did not survive a save");
             SettingsService.Update(settings => settings with { Theme = ThemeChoice.System, UploadLimitKilobytes = 0 });
+
+            // the integration and the selection without new folders (enums by name, the computed selection not written)
+            SettingsService.SetIntegration(IntegrationMode.AppOnly);
+            SettingsService.SetSelection(SyncSelection.Including([5, 3]));
+            SettingsStore.Reset();
+            var again = SettingsService.Get();
+            Ensure(again.Integration == IntegrationMode.AppOnly && again.Account.Selection.Equals(SyncSelection.Including([3, 5])), "integration or selection did not survive a save");
+            SettingsService.SetIntegration(IntegrationMode.Integrated);
+            SettingsService.SetSelection(SyncSelection.Everything);
             return Task.FromResult("");
         });
 

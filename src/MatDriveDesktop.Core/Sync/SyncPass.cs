@@ -2,12 +2,46 @@ using System.Security.Cryptography;
 using MatCloud.Contract.Drive;
 using MatDriveDesktop.Core.Drive;
 using MatDriveDesktop.Core.Infrastructure;
+using MatDriveDesktop.Core.Models;
 
 namespace MatDriveDesktop.Core.Sync;
 
 public sealed partial class SyncEngine
 {
+    private readonly HashSet<long> _includedHere = [];
     private readonly HashSet<long> _pendingLocalDeletes = [];
+
+    /// <summary>
+    /// The selection of the options – in the inclusion model with the folders this engine included itself (made or moved here, <see cref="IncludeHere"/>), until the
+    /// options name them too.
+    /// </summary>
+    internal SyncSelection EffectiveSelection()
+    {
+        var selection = _options.Selection();
+        lock (_includedHere)
+        {
+            if (selection.Mode != FolderSelectionMode.Include)
+            {
+                _includedHere.Clear();
+                return selection;
+            }
+
+            _includedHere.ExceptWith(selection.FolderIds);
+            return _includedHere.Count == 0 ? selection : SyncSelection.Including(selection.FolderIds.Concat(_includedHere));
+        }
+    }
+
+    /// <summary>A folder made or moved here at the top or into a partial folder (inclusion model): it stays selected.</summary>
+    private void IncludeHere(long id, string path)
+    {
+        lock (_includedHere)
+        {
+            _includedHere.Add(id);
+        }
+
+        Log.Info($"{path} was made here: included in the selection");
+        _options.IncludeFolder?.Invoke(id);
+    }
     private readonly HashSet<long> _pendingRemoteRemovals = [];
 
     /// <summary>
@@ -147,6 +181,7 @@ public sealed partial class SyncEngine
         private readonly Dictionary<string, string> _hashes = new(SyncPath.Comparer);
         private readonly HashSet<string> _consumed = new(SyncPath.Comparer);
         private readonly List<string> _skipBelow = [];
+        private readonly List<string> _includedThisPass = [];
         private readonly object _gate = new();
         private Dictionary<long, RemoteNode> _remote = [];
         private RemoteTree _tree = new();
@@ -232,7 +267,7 @@ public sealed partial class SyncEngine
                 _remote = _db.LoadRemote();
             }
 
-            _tree = RemoteTree.Build(_remote, _options.ExcludedFolders(), Problem);
+            _tree = RemoteTree.Build(_remote, engine.EffectiveSelection(), Problem);
             _base = _db.LoadBase();
             _basePaths = new Dictionary<string, long>(SyncPath.Comparer);
             foreach (var entry in _base.Values)
@@ -409,6 +444,12 @@ public sealed partial class SyncEngine
 
                     RebaseSubtree(entry.Path, target);
                     SaveAndCommit(_base[entry.Id] with { Name = name, ParentId = parentId, Path = target });
+                    if (entry.Kind == EntryKind.Folder && parentId != entry.ParentId && _tree.NeedsInclusion(parentPath, _includedThisPass))
+                    {
+                        _includedThisPass.Add(target);
+                        engine.IncludeHere(entry.Id, target);
+                    }
+
                     _consumed.Add(target);
                     _moved++;
                     changed = true;
@@ -1218,6 +1259,12 @@ public sealed partial class SyncEngine
             var node = RemoteNode.From(item);
             _db.ApplyRemote([node], []);
             SaveAndCommit(FromNode(node, path, _replica.Stat(path) ?? new LocalEntry(path, EntryKind.Folder, 0, 0)));
+            if (_tree.NeedsInclusion(parentPath, _includedThisPass))
+            {
+                _includedThisPass.Add(path);
+                engine.IncludeHere(item.Id, path);
+            }
+
             engine.AddActivity(ActivityKind.Created, path, "Ordner auf dem Server angelegt");
             return item.Id;
         }

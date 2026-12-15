@@ -68,6 +68,21 @@ public static class SampleData
         return FolderSizes.From(nodes);
     }
 
+    /// <summary>"Nur in der App": no folder synced; the last files opened and saved in the app went up (one of them as a conflict copy).</summary>
+    public static SampleView ViewAppOnly()
+    {
+        var now = AppClock.Now;
+        var status = new SyncStatus(SyncState.UpToDate, AppFiles.IdleMessage) { LastSync = now.AddMinutes(-1), UsedBytes = 3_650_000_000, QuotaBytes = 10_737_418_240 };
+        IReadOnlyList<ActivityEntry> activity =
+        [
+            new(now.AddMinutes(-4), ActivityKind.Uploaded, "Angebot Küche.docx", "In der App geändert – hochgeladen"),
+            new(now.AddMinutes(-19), ActivityKind.Conflict, "Notizen (Konflikt von ANNA-PC 2026-11-30 1413).docx",
+                "Auf dem Server inzwischen geändert – deine Fassung heißt „Notizen (Konflikt von ANNA-PC 2026-11-30 1413).docx“"),
+            new(now.AddHours(-1), ActivityKind.Uploaded, "Grundriss EG.pdf", "Hochgeladen"),
+        ];
+        return new SampleView(status, activity, Folders) { Sizes = Sizes() };
+    }
+
     public static SampleView View(bool syncing = true, MassDeletePrompt? massDelete = null, bool setupRequired = false)
     {
         var now = AppClock.Now;

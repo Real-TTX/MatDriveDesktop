@@ -17,7 +17,7 @@ public static class FilesOnDemand
     /// <summary>Tests: no registration ever (the full sync), unless a test asks for it.</summary>
     internal static bool DisabledForTests { get; set; }
 
-    /// <summary>What the last start chose (Einstellungen › Ordner shows it with its note).</summary>
+    /// <summary>What the last start chose (Einstellungen › Einbindung shows it with its note).</summary>
     public static LocalModeDecision Current { get; private set; } = new(LocalMode.FullSync, null);
 
     /// <summary>How the sync root was registered ("WinRT" / "CfRegisterSyncRoot"), null without one.</summary>
@@ -49,20 +49,45 @@ public static class FilesOnDemand
     }
 
     /// <summary>
-    /// The local side for the account's folder: a <see cref="PlaceholderReplica"/> on a registered sync root when the setting and the platform allow it, else a
-    /// <see cref="FullSyncReplica"/> (with the reason in <see cref="Current"/>). A cloud folder left from before (another folder, or the full sync now) is released.
+    /// "Normaler Ordner" was chosen while the folder is still a cloud folder with files only online: the sync root stays (every file pinned and downloaded) until
+    /// nothing is only online, then <see cref="SyncService"/> starts again and the folder is released (<see cref="Business.IntegrationService"/>).
     /// </summary>
-    internal static ILocalReplica CreateReplica(AccountSettings account, AppSettings settings, DriveClient client, IRecycleBin recycleBin)
+    public static bool ReleasePending { get; private set; }
+
+    /// <summary>The words while the files that were only online come down before the folder becomes a plain folder.</summary>
+    public const string ReleasePendingNote =
+        "Wird ein normaler Ordner: MatDrive lädt zuerst alle Dateien herunter, die bisher nur online waren. Danach verschwindet der Cloud-Ordner aus dem Explorer.";
+
+    /// <summary>The local side and whether the state database must start from scratch (a release removed files that were only online: they are not "deleted here").</summary>
+    internal sealed record ReplicaChoice(ILocalReplica Replica, bool ResetState);
+
+    /// <summary>
+    /// The local side for the account's folder: a <see cref="PlaceholderReplica"/> on a registered sync root when the setting, the integration ("Im Explorer") and the
+    /// platform allow it, else a <see cref="FullSyncReplica"/> (with the reason in <see cref="Current"/>). A cloud folder left from before (another folder, the full
+    /// sync, "Normaler Ordner") is released – with "Normaler Ordner" only after every file that was only online is here (<see cref="ReleasePending"/>).
+    /// </summary>
+    internal static ReplicaChoice CreateReplica(AccountSettings account, AppSettings settings, DriveClient client, IRecycleBin recycleBin)
     {
         var folder = AccountService.FolderOf(account);
-        var decision = OperatingSystem.IsWindows() && !DisabledForTests
+        var plain = settings.Integration == IntegrationMode.PlainFolder;
+        var decision = OperatingSystem.IsWindows() && !DisabledForTests && !plain
             ? CloudFilesRules.Decide(Probe(folder), settings.FilesOnDemand)
             : new LocalModeDecision(LocalMode.FullSync, null);
         RegistrationMethod = null;
+        ReleasePending = false;
+        var reset = false;
+
+        if (plain && account.SyncRootPath.Length > 0 && SamePath(account.SyncRootPath, folder) && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763)
+            && PlaceholderReplica.CountOnlineOnly(folder).Files > 0)
+        {
+            // to a plain folder: first every file here (the root pinned), released when nothing is only online any more
+            decision = new LocalModeDecision(LocalMode.AllLocal, ReleasePendingNote);
+            ReleasePending = true;
+        }
 
         if (account.SyncRootPath.Length > 0 && (!decision.IsCloudSyncRoot || !SamePath(account.SyncRootPath, folder)))
         {
-            Release(account);
+            reset |= Release(account) > 0;
         }
 
         if (decision.IsCloudSyncRoot && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763))
@@ -76,38 +101,47 @@ public static class FilesOnDemand
                     new PlaceholderOptions { AlwaysLocal = decision.Mode == LocalMode.AllLocal });
                 Current = decision;
                 RegistrationMethod = registration.Method;
-                return replica;
+                return new ReplicaChoice(replica, reset);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException
                                                   or ArgumentException or DllNotFoundException or EntryPointNotFoundException)
             {
                 Log.Warning($"Files on demand are not possible in {folder}: {exception.Message}");
                 decision = CloudFilesRules.Refused(exception.Message);
-                Release(SettingsService.Get().Account);
+                ReleasePending = false;
+                reset |= Release(SettingsService.Get().Account) > 0;
             }
         }
 
         Current = decision;
-        return new FullSyncReplica(folder, recycleBin);
+        return new ReplicaChoice(new FullSyncReplica(folder, recycleBin), reset);
     }
 
     /// <summary>
-    /// The account's folder stops being a cloud folder (sign-out, another folder, the full sync): files only online go (they are on the server), the rest stays as
-    /// plain files; the sync root is unregistered. The engine must be stopped before.
+    /// The account's folder stops being a cloud folder (sign-out, another folder, the full sync, another integration): files only online go (they are on the server),
+    /// the rest stays as plain files; the sync root is unregistered. The engine must be stopped before. Answers how many files that were only online went.
     /// </summary>
-    public static void Release(AccountSettings account)
+    public static int Release(AccountSettings account)
     {
         if (account.SyncRootPath.Length == 0 || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763))
         {
-            return;
+            return 0;
         }
 
-        ReleaseFolder(account.SyncRootPath, CloudSyncRoot.IdFor(account.Key), Log.Info);
+        var removed = ReleaseFolder(account.SyncRootPath, CloudSyncRoot.IdFor(account.Key), Log.Info);
         if (SettingsService.Get().Account.Key == account.Key)
         {
             SettingsService.UpdateAccount(a => a with { SyncRootPath = "" });
         }
+
+        return removed;
     }
+
+    /// <summary>What a switch away from the cloud folder would download first (Windows, the account's sync root): files only online and their bytes.</summary>
+    public static (int Files, long Bytes) OnlineOnly(AccountSettings account) =>
+        account.SyncRootPath.Length > 0 && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763) && !DisabledForTests
+            ? PlaceholderReplica.CountOnlineOnly(account.SyncRootPath)
+            : (0, 0);
 
     /// <summary>The uninstall: every MatDrive sync root of this user (the account's and what the shell lists) released.</summary>
     public static void ReleaseAll(Action<string> log)
@@ -145,16 +179,17 @@ public static class FilesOnDemand
         }
     }
 
-    private static void ReleaseFolder(string folder, string id, Action<string> log)
+    private static int ReleaseFolder(string folder, string id, Action<string> log)
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763))
         {
-            return;
+            return 0;
         }
 
         var removed = PlaceholderReplica.Detach(folder);
         CloudSyncRoot.Unregister(folder, id);
         log($"Cloud-Ordner {folder} gelöst ({removed} Dateien, die nur online waren, entfernt; der Rest bleibt)");
+        return removed;
     }
 
     private static string IconResource() => (Environment.ProcessPath ?? "MatDrive.exe") + ",0";

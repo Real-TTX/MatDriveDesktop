@@ -1,5 +1,6 @@
 using System.Net;
 using MatDriveDesktop.Core.Drive;
+using MatDriveDesktop.Core.Models;
 using MatDriveDesktop.Core.Sync;
 
 namespace MatDriveDesktop.Tests;
@@ -552,6 +553,57 @@ public sealed class EngineTests : IAsyncLifetime
         Assert.Equal("alt", pc.Read("Fotos/Alt.txt"));
         Assert.Equal("nicht hier", pc.Read("Fotos/Neu.txt"));
         Assert.Equal(_server.Paths(), pc.Paths());
+    }
+
+    [Fact]
+    public async Task Without_new_folders_a_folder_that_appears_in_a_partial_folder_stays_on_the_server_and_one_in_a_ticked_folder_comes()
+    {
+        _server.AddFolder("Projekte");
+        var a = _server.AddFolder("Projekte/A");
+        _server.AddFolder("Projekte/B");
+        _server.AddFile("Projekte/A/a.txt", "a");
+        _server.AddFile("Projekte/B/b.txt", "b");
+        _server.AddFile("Projekte/lose.txt", "lose");
+        _server.AddFile("Oben.txt", "oben");
+        var included = new List<long> { a };
+        var pc = Computer("PC", configure: o => o with { Selection = () => SyncSelection.Including(included), IncludeFolder = included.Add });
+        var withSwitch = Computer("MIT", excluded: () => new HashSet<long> { _server.IdOf("Projekte/B") });
+        await pc.SyncTwiceAsync();
+        await withSwitch.SyncTwiceAsync();
+        Assert.Equal(["Oben.txt", "Projekte/", "Projekte/A/", "Projekte/A/a.txt", "Projekte/lose.txt"], pc.Paths());
+
+        // new on the server: inside the ticked A (comes), beside it in the partial Projekte and at the top (stay there – with the switch on they come)
+        _server.AddFolder("Projekte/A/Neu");
+        _server.AddFile("Projekte/A/Neu/n.txt", "n");
+        _server.AddFolder("Projekte/Daneben");
+        _server.AddFile("Projekte/Daneben/d.txt", "d");
+        _server.AddFolder("Ganz neu");
+        _server.AddFile("Ganz neu/g.txt", "g");
+        _server.AddFile("Projekte/noch lose.txt", "lose");
+        await pc.SyncTwiceAsync();
+        await withSwitch.SyncTwiceAsync();
+        Assert.True(pc.Exists("Projekte/A/Neu/n.txt"));
+        Assert.True(pc.Exists("Projekte/noch lose.txt"));
+        Assert.False(pc.Exists("Projekte/Daneben"));
+        Assert.False(pc.Exists("Ganz neu"));
+        Assert.True(withSwitch.Exists("Projekte/Daneben/d.txt"));
+        Assert.True(withSwitch.Exists("Ganz neu/g.txt"));
+        Assert.False(withSwitch.Exists("Projekte/B"));
+
+        // made here at the top and moved here out of the ticked A into the partial Projekte: both included, so they stay
+        pc.Write("Hier/h.txt", "hier");
+        pc.Move("Projekte/A/Neu", "Projekte/Neu hier");
+        await pc.SyncTwiceAsync();
+        Assert.True(_server.Exists("Hier/h.txt"));
+        Assert.True(_server.Exists("Projekte/Neu hier/n.txt"));
+        Assert.Contains(_server.IdOf("Hier"), included);
+        Assert.Contains(_server.IdOf("Projekte/Neu hier"), included);
+        Assert.True(pc.Exists("Hier/h.txt"));
+        Assert.True(pc.Exists("Projekte/Neu hier/n.txt"));
+
+        // what a new selection would leave: the files changed here in it are named first
+        pc.Write("Projekte/A/a.txt", "hier geändert");
+        Assert.Equal(["Projekte/A/a.txt"], pc.Engine.UnsyncedLocalFiles(SyncSelection.Including(included.Where(id => id != a))));
     }
 
     [Fact]

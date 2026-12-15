@@ -249,6 +249,72 @@ public sealed class CloudFilesTests(ITestOutputHelper output)
         }
     }
 
+    [CfApiFact]
+    [SupportedOSPlatform("windows10.0.17763")]
+    public async Task Switching_to_a_plain_folder_downloads_what_was_only_online_first_then_releases_the_cloud_folder_and_back()
+    {
+        using var data = new TestData();
+        var server = new FakeDriveServer();
+        server.AddFolder("Ordner");
+        server.AddFile("Ordner/Online.txt", "nur online");
+        server.AddFile("Auch online.txt", "auch nur online");
+        AccountService.HandlerForTests = () => server;
+        await AccountService.SignInWithAppPasswordAsync(FakeDriveServer.Url, FakeDriveServer.Email, FakeDriveServer.Password, "PC");
+        var folder = Path.Combine(data.Folder, "MatDrive");
+        SettingsService.SetFolder(folder);
+        data.FinishSetup();
+        var id = CloudSyncRoot.IdFor(SettingsService.Get().Account.Key);
+        SyncService.ReleaseCheckInterval = TimeSpan.FromMilliseconds(300);
+        FilesOnDemand.DisabledForTests = false;
+        try
+        {
+            SyncService.Start();
+            Assert.Equal(LocalMode.OnDemand, FilesOnDemand.Current.Mode);
+            await SyncService.Engine!.SyncOnceAsync(CancellationToken.None);
+            Assert.True(SyncService.Engine.Replica.Stat("Ordner/Online.txt")!.IsPlaceholder);
+
+            // what the confirm dialog says: two files only online are downloaded first
+            var change = IntegrationService.Describe(IntegrationMode.PlainFolder);
+            Assert.Equal(2, change.DownloadFiles);
+            Assert.Contains("nur online", change.Question);
+
+            await IntegrationService.ChangeAsync(IntegrationMode.PlainFolder);
+            Assert.True(FilesOnDemand.ReleasePending);
+            Assert.Equal(FilesOnDemand.ReleasePendingNote, FilesOnDemand.Current.Note);
+            await WaitAsync(() => SyncService.Engine?.Replica is FullSyncReplica, "the folder is released once every file is here");
+            Assert.False(FilesOnDemand.ReleasePending);
+            Assert.Equal("nur online", File.ReadAllText(Path.Combine(folder, "Ordner", "Online.txt")));
+            Assert.Equal("auch nur online", File.ReadAllText(Path.Combine(folder, "Auch online.txt")));
+            Assert.Null(PlaceholderReplica.Inspect(Path.Combine(folder, "Auch online.txt")));
+            Assert.DoesNotContain(CloudSyncRoot.RegisteredRoots(), r => r.Id == id);
+            Assert.Equal("", SettingsService.Get().Account.SyncRootPath);
+            var pass = await SyncService.Engine!.SyncOnceAsync(CancellationToken.None);
+            Assert.Equal(0, pass.Deleted);
+            Assert.True(server.Exists("Ordner/Online.txt"));
+
+            // back into Explorer: converted, the files stay here
+            await IntegrationService.ChangeAsync(IntegrationMode.Integrated);
+            Assert.IsType<PlaceholderReplica>(SyncService.Engine!.Replica);
+            await SyncService.Engine.SyncOnceAsync(CancellationToken.None);
+            Assert.True(PlaceholderReplica.Inspect(Path.Combine(folder, "Auch online.txt"))!.InSync);
+            Assert.False(SyncService.Engine.Replica.Stat("Auch online.txt")!.IsPlaceholder);
+
+            // only in the app, the folder kept: a plain folder, no sync root
+            await IntegrationService.ChangeAsync(IntegrationMode.AppOnly);
+            Assert.Null(SyncService.Engine);
+            Assert.Equal("auch nur online", File.ReadAllText(Path.Combine(folder, "Auch online.txt")));
+            Assert.DoesNotContain(CloudSyncRoot.RegisteredRoots(), r => r.Id == id);
+        }
+        finally
+        {
+            await SyncService.StopAsync();
+            PlaceholderReplica.Detach(folder);
+            CloudSyncRoot.Unregister(folder, id);
+            FilesOnDemand.DisabledForTests = true;
+            SyncService.ReleaseCheckInterval = TimeSpan.FromSeconds(15);
+        }
+    }
+
     [SupportedOSPlatform("windows10.0.17763")]
     private async Task RunRealSyncRootAsync(bool skipWinRt)
     {

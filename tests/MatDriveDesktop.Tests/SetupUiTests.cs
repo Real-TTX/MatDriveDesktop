@@ -31,11 +31,20 @@ public sealed class SetupUiTests
         var wizard = SetupCoordinator.Show(null);
         Settle(wizard);
         var windows = SetupService.OffersFilesOnDemand;
-        Assert.Equal(windows ? [SyncSetupStep.Folder, SyncSetupStep.Selection, SyncSetupStep.Files, SyncSetupStep.Summary] : [SyncSetupStep.Folder, SyncSetupStep.Selection, SyncSetupStep.Summary],
+        Assert.Equal(windows
+                ? [SyncSetupStep.Integration, SyncSetupStep.Folder, SyncSetupStep.Selection, SyncSetupStep.Files, SyncSetupStep.Summary]
+                : [SyncSetupStep.Integration, SyncSetupStep.Folder, SyncSetupStep.Selection, SyncSetupStep.Summary],
             wizard.Steps);
         Assert.Equal($"Schritt 1 von {wizard.Steps.Count}", wizard.StepText);
         Assert.False(wizard.BackButton.IsVisible);
         Assert.Equal(Path.Combine(data.Folder, "MatDrive"), wizard.Plan.Folder);
+
+        // how MatDrive appears: in Explorer / Finder by default
+        Assert.Equal(SyncSetupStep.Integration, wizard.CurrentStep);
+        Assert.True(wizard.IntegrationChoice(Core.Models.IntegrationMode.Integrated).IsChecked);
+        Click(wizard.PrimaryButton);
+        Settle(wizard);
+        Assert.Equal(SyncSetupStep.Folder, wizard.CurrentStep);
 
         // a system folder: refused at the field, Weiter stays
         Assert.False(wizard.SetFolder(Path.Combine(data.Folder, "Windows", "MatDrive")));
@@ -90,7 +99,7 @@ public sealed class SetupUiTests
         Assert.Equal("Synchronisierung starten", wizard.PrimaryButton.Content);
         Assert.StartsWith(folder, wizard.SummaryFolder);
         Assert.Contains("zusammengeführt", wizard.SummaryFolder);
-        Assert.Equal("Nur ausgewählte Ordner – 1 Ordner: Projekte/A", wizard.SummarySelection);
+        Assert.Equal("Nur ausgewählte Ordner – 1 Ordner: Projekte/A (neue Ordner kommen dazu)", wizard.SummarySelection);
         Assert.Contains("Herunterzuladen: 2,00 KB", wizard.SummarySpace);
         Assert.False(wizard.SpaceNote.IsVisible);
         FolderRules.FreeBytesForTests = _ => 1000;

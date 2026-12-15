@@ -145,8 +145,10 @@ internal sealed class TrayIcon : IDisposable
         var status = SyncService.Status;
         var state = State;
         var account = AccountService.Current;
+        var appOnly = SyncService.IsAppOnly && account.IsSignedIn && !SetupService.IsRequired(account);
         _menu.State = state switch
         {
+            SyncState.UpToDate when appOnly => MatState.Custom("Nur in der App", "--mat-info", MatStateMark.None),
             SyncState.UpToDate => MatState.Custom("Aktuell", "--mat-success", MatStateMark.None),
             SyncState.Syncing or SyncState.Starting => MatState.Custom("Synchronisiert …", "--mat-info", MatStateMark.Ring),
             SyncState.Paused => MatState.Custom("Pausiert", "--mat-warning", MatStateMark.Pause),
@@ -158,15 +160,19 @@ internal sealed class TrayIcon : IDisposable
         _menu.TooltipText = state == SyncState.Paused ? SyncService.PausedMessage() : Texts.StatusLine(status);
         _menu.InstallUpdate = _updateAvailable ? () => _app.ShowMainWindow(window => window.ShowSettings(Pages.SettingsPage.UpdatesTab)) : null;
         _menu.ClearOwn();
-        _menu.AddOwn("MatDrive-Ordner öffnen", () =>
+        if (!appOnly)
         {
-            if (!SyncService.IsFileProvider)
+            // "Nur in der App" has no folder: "MatDrive öffnen" (above) opens the window, where the files are
+            _menu.AddOwn("MatDrive-Ordner öffnen", () =>
             {
-                Directory.CreateDirectory(SyncService.Folder); // never the File Provider's folder: macOS makes that one
-            }
+                if (!SyncService.IsFileProvider)
+                {
+                    Directory.CreateDirectory(SyncService.Folder); // never the File Provider's folder: macOS makes that one
+                }
 
-            Ui.OpenExternal(SyncService.Folder);
-        }, enabled: account.IsSignedIn || Directory.Exists(SyncService.Folder));
+                Ui.OpenExternal(SyncService.Folder);
+            }, enabled: account.IsSignedIn || Directory.Exists(SyncService.Folder));
+        }
         if (SyncService.FinderNeedsEnabling)
         {
             _menu.AddOwn("MatDrive im Finder einschalten …", () => Ui.OpenExternal(FileProviderMode.SettingsUrl));
@@ -190,11 +196,11 @@ internal sealed class TrayIcon : IDisposable
             foreach (var entry in recent)
             {
                 var path = entry.Path;
-                _menu.AddOwn($"{Short(SyncPath.Name(path), 34)} – {Texts.ActivityWord(entry.Kind)}", () => Reveal(path));
+                _menu.AddOwn($"{Short(SyncPath.Name(path), 34)} – {Texts.ActivityWord(entry.Kind)}", appOnly ? () => _app.ShowMainWindow() : () => Reveal(path));
             }
         }
 
-        if (account.IsSignedIn && !account.IsExpired && !SetupService.IsRequired(account))
+        if (account.IsSignedIn && !account.IsExpired && !SetupService.IsRequired(account) && !appOnly)
         {
             _menu.AddOwnSeparator();
             if (SyncService.IsPaused)

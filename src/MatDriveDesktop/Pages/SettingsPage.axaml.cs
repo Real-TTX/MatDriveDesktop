@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -29,6 +30,10 @@ public partial class SettingsPage : UserControl, IDrivePage
     private CancellationTokenSource? _browserSignIn;
     private string? _browserAddress;
     private bool _signingInAgain;
+    private readonly Dictionary<IntegrationMode, RadioButton> _integrationChoices = [];
+
+    /// <summary>The sizes the cache of the app may have (GB).</summary>
+    private static readonly int[] CacheLimits = [1, 2, 5, 10, 20, 50];
 
     public SettingsPage()
     {
@@ -55,6 +60,35 @@ public partial class SettingsPage : UserControl, IDrivePage
         OnDemandChoice.IsCheckedChanged += (_, _) => ChooseFilesOnDemand(OnDemandChoice, true);
         AllLocalChoice.IsCheckedChanged += (_, _) => ChooseFilesOnDemand(AllLocalChoice, false);
         IgnoreRow.Description = string.Join(", ", IgnoreRules.Patterns) + " – und Namen, die Windows oder der Server nicht erlauben (< > : \" / \\ | ? *, Punkt oder Leerzeichen am Ende): sie stehen unter Aktivität.";
+        foreach (var option in IntegrationService.Options())
+        {
+            var radio = new RadioButton { GroupName = "Integration", Content = option.Title };
+            AutomationProperties.SetName(radio, option.Title);
+            ToolTip.SetTip(radio, option.Description);
+            radio.IsCheckedChanged += async (_, _) =>
+            {
+                if (radio.IsChecked == true)
+                {
+                    await ChooseIntegrationAsync(option.Mode);
+                }
+            };
+            _integrationChoices[option.Mode] = radio;
+            IntegrationChoices.Children.Add(radio);
+        }
+
+        foreach (var gigabytes in CacheLimits)
+        {
+            CacheLimitChoice.Items.Add(new ComboBoxItem { Content = $"höchstens {gigabytes} GB" });
+        }
+
+        CacheLimitChoice.SelectionChanged += (_, _) => Apply(() =>
+        {
+            if (CacheLimitChoice.SelectedIndex >= 0)
+            {
+                SettingsService.Update(settings => settings with { AppCacheLimitMegabytes = CacheLimits[CacheLimitChoice.SelectedIndex] * 1024 });
+                SyncService.Files?.Cleanup();
+            }
+        });
 
         SettingsService.Changed += (_, _) => Ui.Post(Load);
         SyncService.StatusChanged += (_, _) => Ui.Post(() =>
@@ -108,6 +142,7 @@ public partial class SettingsPage : UserControl, IDrivePage
             OnDemandChoice.IsChecked = settings.FilesOnDemand;
             AllLocalChoice.IsChecked = !settings.FilesOnDemand;
             OnDemandChoice.IsEnabled = AllLocalChoice.IsEnabled = !locked;
+            LoadIntegration(settings, locked);
             LoadLocalMode();
 
             CheckUpdatesSwitch.IsChecked = settings.CheckForUpdates;
@@ -171,6 +206,112 @@ public partial class SettingsPage : UserControl, IDrivePage
         StateText.Text = SyncService.IsPaused ? SyncService.PausedMessage() : status.Message;
         LastSyncText.Text = status.LastSync is { } last ? Ui.FormatDateTime(last) : "–";
         SignInAgainButton.IsVisible = account.IsExpired;
+    }
+
+    /// <summary>"So erscheint MatDrive auf diesem Computer": the choice, its words, and what goes with it (a folder, files on demand, the cache of the app).</summary>
+    private void LoadIntegration(AppSettings settings, bool locked)
+    {
+        var account = settings.Account;
+        foreach (var (mode, radio) in _integrationChoices)
+        {
+            radio.IsChecked = mode == settings.Integration;
+            radio.IsEnabled = !locked && account.IsSignedIn && !SetupService.IsRequired(account);
+        }
+
+        var option = IntegrationService.Options().First(o => o.Mode == settings.Integration);
+        IntegrationRow.Description = account.IsSignedIn && !SetupService.IsRequired(account)
+            ? option.Description
+            : $"{option.Description} Wählbar nach der Anmeldung und der Einrichtung.";
+        var appOnly = settings.Integration == IntegrationMode.AppOnly;
+        FolderRow.IsVisible = !appOnly;
+        OnDemandRow.IsVisible = IgnoreRow.IsVisible = !appOnly;
+        var files = SyncService.Files;
+        var limit = settings.AppCacheLimitMegabytes * (1L << 20);
+        CacheRow.Description = (files is null
+            ? "Dateien, die du in MatDrive öffnest, liegen hier, bis der Platz gebraucht wird."
+            : $"{Ui.FormatSize(files.CacheBytes)} in {Texts.Count(files.Files.Count, "Datei", "Dateien")}" +
+              (files.PendingChanges > 0 ? $", {Texts.Count(files.PendingChanges, "Änderung wartet", "Änderungen warten")} aufs Hochladen" : "") +
+              ". Ältere Dateien gehen, wenn der Platz gebraucht wird; geänderte bleiben, bis sie hochgeladen sind.");
+        CacheLimitChoice.SelectedIndex = Array.IndexOf(CacheLimits, (int)(limit >> 30)) is >= 0 and var index ? index : -1;
+        CacheLimitChoice.IsEnabled = !locked;
+        ClearCacheButton.IsEnabled = files is { Files.Count: > 0 };
+    }
+
+    /// <summary>
+    /// A choice of "So erscheint MatDrive": what it does is said first (IntegrationService.Describe) – to "Nur in der App" with the question what happens to the
+    /// folder (default: keep it), from "Nur in der App" through the setup's steps (folder, selection) – then switched (IntegrationService.ChangeAsync).
+    /// </summary>
+    private async Task ChooseIntegrationAsync(IntegrationMode target)
+    {
+        if (_isLoading || target == SettingsService.Get().Integration)
+        {
+            return;
+        }
+
+        var owner = Ui.WindowOf(this);
+        IntegrationMessage.Hide();
+        var change = await Task.Run(() => IntegrationService.Describe(target)); // it may look through the whole folder
+        if (change.NeedsFolderSetup)
+        {
+            Load();
+            Setup.SetupCoordinator.Show(owner, target);
+            return;
+        }
+
+        var folderAfter = FolderAfterAppOnly.Keep;
+        if (change.AsksAboutFolder)
+        {
+            var choice = await ConfirmDialog.ChooseAsync(owner, change.Title, change.Question, change.ConfirmText,
+                ["Ordner behalten – als normale Dateien, nicht mehr verbunden", "Ordner in den Papierkorb legen"]);
+            if (choice is null)
+            {
+                Load();
+                return;
+            }
+
+            folderAfter = choice == 1 ? FolderAfterAppOnly.Trash : FolderAfterAppOnly.Keep;
+        }
+        else
+        {
+            var question = change.SpaceWarning is { } warning ? $"{change.Question}\n\n{warning}" : change.Question;
+            if (!await ConfirmDialog.AskAsync(owner, change.Title, question, change.ConfirmText))
+            {
+                Load();
+                return;
+            }
+        }
+
+        try
+        {
+            await IntegrationService.ChangeAsync(target, folderAfter);
+            IntegrationMessage.Show(target switch
+            {
+                IntegrationMode.AppOnly => "MatDrive ist jetzt nur in der App: nichts wird abgeglichen, Dateien öffnest du in MatDrive.",
+                IntegrationMode.PlainFolder when change.DownloadFiles > 0 => "MatDrive lädt jetzt herunter, was nur online war – danach ist der Ordner ein normaler Ordner.",
+                _ => $"So erscheint MatDrive jetzt: {IntegrationService.NameOf(target)}.",
+            }, InfoSeverity.Success);
+        }
+        catch (BusinessException exception)
+        {
+            IntegrationMessage.Show(exception.Message, InfoSeverity.Error);
+        }
+
+        Load();
+    }
+
+    private void OnClearCacheClick(object? sender, RoutedEventArgs e)
+    {
+        if (SyncService.Files is not { } files)
+        {
+            return;
+        }
+
+        var (removed, kept) = files.Clear();
+        IntegrationMessage.Show(kept == 0
+            ? $"Zwischenspeicher geleert ({Texts.Count(removed, "Datei", "Dateien")})."
+            : $"{Texts.Count(removed, "Datei", "Dateien")} entfernt; {Texts.Count(kept, "Datei bleibt", "Dateien bleiben")} (geändert und noch nicht hochgeladen, oder noch geöffnet).",
+            InfoSeverity.Info);
+        Load();
     }
 
     /// <summary>"Dateien auf diesem Computer": what the choice means here and – when the platform could not – why every file lies in the folder.</summary>
@@ -375,7 +516,7 @@ public partial class SettingsPage : UserControl, IDrivePage
 
     private async void OnSignOutClick(object? sender, RoutedEventArgs e)
     {
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Abmelden?", LocalModeText.SignOutQuestion(SyncService.LocalMode, SyncService.IsFileProvider), "Abmelden", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Abmelden?", LocalModeText.SignOutQuestion(SyncService.LocalMode, SyncService.IsFileProvider, SyncService.IsAppOnly), "Abmelden", isDestructive: true))
         {
             return;
         }
@@ -404,8 +545,7 @@ public partial class SettingsPage : UserControl, IDrivePage
 
         try
         {
-            SettingsService.SetFolder(path);
-            await SyncService.RestartAsync();
+            await SyncService.ChangeFolderAsync(path);
             PageMessage.Show($"MatDrive gleicht jetzt in {path} ab. Der alte Ordner bleibt, wie er ist.", InfoSeverity.Success);
         }
         catch (BusinessException exception)

@@ -210,7 +210,7 @@ public sealed class LiveServerTests : IAsyncLifetime
             SimpleUploadLimit = 1024 * 1024,
             Debounce = TimeSpan.FromMilliseconds(200),
             // only this test's folder: everything else of the account is left out
-            ExcludedFolders = () => Others(client),
+            Selection = () => MatDriveDesktop.Core.Models.SyncSelection.Excluding(Others(client)),
         });
         _engines.Add(engine);
         return (engine, folder);

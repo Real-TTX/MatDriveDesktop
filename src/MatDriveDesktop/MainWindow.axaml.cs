@@ -279,7 +279,7 @@ public partial class MainWindow : MatWindow
         {
             SyncService.Resume();
         }
-        else if (status.MassDelete is not null || status.ErrorCount > 0)
+        else if (status.MassDelete is not null || status.ErrorCount > 0 || SyncService.IsAppOnly)
         {
             ShowOverview();
         }
@@ -303,6 +303,7 @@ public partial class MainWindow : MatWindow
             SyncState.SetupRequired => ($"{status.Message} – fortsetzen", "Ordner und Auswahl festlegen, dann startet der Abgleich", "Einrichtung fortsetzen"),
             SyncState.Paused => ($"{SyncService.PausedMessage()} – fortsetzen", "Den Abgleich fortsetzen", "Fortsetzen"),
             SyncState.Error => (status.Message, "Was nicht geklappt hat, steht in der Übersicht und unter Aktivität", "Übersicht"),
+            _ when SyncService.IsAppOnly => (Texts.StatusLine(status), "MatDrive ist nur in der App: Dateien öffnest du hier, nichts wird abgeglichen", "Übersicht"),
             _ => (Texts.StatusLine(status), "Den Abgleich für 30 Minuten pausieren", "Pausieren"),
         };
         ToolTip.SetTip(StatusButton, tip);

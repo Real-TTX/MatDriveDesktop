@@ -21,6 +21,9 @@ public static class AppPaths
 
     public static string LogDirectory => Path.Combine(DataDirectory, "logs");
 
+    /// <summary>The caches of files opened in the app (<c>cache/&lt;account key&gt;</c>, Business.AppFiles).</summary>
+    public static string CacheDirectory => Path.Combine(DataDirectory, "cache");
+
     /// <summary>Temporary files of the jobs (a split install.wim); emptied after every job.</summary>
     public static string TempDirectory => Path.Combine(DataDirectory, "temp");
 

@@ -18,7 +18,10 @@ public static class SyncService
     private static readonly BandwidthLimiter Download = new(0);
     private static SyncEngine? _engine;
     private static FileProviderSession? _fileProvider;
+    private static AppFiles? _appFiles;
     private static Timer? _resumeTimer;
+    private static Timer? _releaseTimer;
+    private static int _releasing;
     private static bool _settingsHooked;
 
     /// <summary>Raised when the status changes (any thread).</summary>
@@ -55,6 +58,11 @@ public static class SyncService
                 return fileProvider.Status;
             }
 
+            if (_appFiles is { } files && IsAppOnly)
+            {
+                return files.Status;
+            }
+
             var account = AccountService.Current;
             if (SetupService.IsRequired(account))
             {
@@ -68,7 +76,29 @@ public static class SyncService
     }
 
     /// <summary>The newest lines first.</summary>
-    public static IReadOnlyList<ActivityEntry> Activity => SampleForSnapshots?.Activity ?? _engine?.Activity ?? _fileProvider?.Activity ?? [];
+    public static IReadOnlyList<ActivityEntry> Activity
+    {
+        get
+        {
+            if (SampleForSnapshots is { } sample)
+            {
+                return sample.Activity;
+            }
+
+            var sync = _engine?.Activity ?? _fileProvider?.Activity ?? [];
+            var files = _appFiles?.Activity ?? [];
+            return files.Count == 0 ? sync : sync.Concat(files).OrderByDescending(a => a.Time).ToList();
+        }
+    }
+
+    /// <summary>"Nur in der App": no folder, nothing synced – the files are opened through <see cref="Files"/> (<see cref="AppSettings.Integration"/>).</summary>
+    public static bool IsAppOnly => SettingsService.Get().Integration == IntegrationMode.AppOnly;
+
+    /// <summary>
+    /// The files of the drive in the app (open into the cache, upload, list – <see cref="AppFiles"/>): there while the account is signed in and set up, in every mode;
+    /// null otherwise. The coming "Dateien" page uses it.
+    /// </summary>
+    public static AppFiles? Files => _appFiles;
 
     /// <summary>The last changes of files (the tray shows five).</summary>
     public static IReadOnlyList<ActivityEntry> RecentChanges(int count = 5) =>
@@ -89,9 +119,10 @@ public static class SyncService
 
     public static string StateDbFile(AccountSettings account) => Path.Combine(AppPaths.DataDirectory, $"sync-{account.Key}.db");
 
-    public static bool IsPaused => SettingsService.Get().PausedUntil is { } until && until > DateTimeOffset.Now;
+    /// <summary>Paused (never "Nur in der App": there is nothing to pause – what is saved in the app goes up at once).</summary>
+    public static bool IsPaused => SettingsService.Get() is { Integration: not IntegrationMode.AppOnly, PausedUntil: { } until } && until > DateTimeOffset.Now;
 
-    /// <summary>Starts the engine of the signed-in account (nothing when there is none or its secret is gone).</summary>
+    /// <summary>Starts the engine of the signed-in account (nothing when there is none or its secret is gone) – or, "Nur in der App", only the cache of opened files.</summary>
     public static void Start()
     {
         HookSettings();
@@ -106,7 +137,7 @@ public static class SyncService
 
         lock (Gate)
         {
-            if (_engine is not null || _fileProvider is not null)
+            if (_engine is not null || _fileProvider is not null || _appFiles is not null)
             {
                 return;
             }
@@ -117,7 +148,16 @@ public static class SyncService
                 return;
             }
 
-            if (FileProviderMode.Control() is { } control)
+            StartAppFiles(account, settings);
+            if (settings.Integration == IntegrationMode.AppOnly)
+            {
+                client.Dispose();
+                Log.Info("Only in the app: no folder is synced");
+                Raise(Status);
+                return;
+            }
+
+            if (settings.Integration == IntegrationMode.Integrated && FileProviderMode.Control() is { } control)
             {
                 StartFileProvider(account, client, control, settings);
                 return;
@@ -126,14 +166,29 @@ public static class SyncService
             ApplyLimits(settings);
             client.UploadLimit = Upload;
             client.DownloadLimit = Download;
-            var replica = FilesOnDemand.CreateReplica(account, settings, client, RecycleBinForTests ?? new Platform.SystemRecycleBin());
+            var choice = FilesOnDemand.CreateReplica(account, settings, client, RecycleBin());
+            if (choice.ResetState)
+            {
+                Log.Info("Files that were only online were removed with the cloud folder: the state database starts from scratch");
+                DeleteStateDb(account);
+            }
+
+            var replica = choice.Replica;
             var engine = new SyncEngine(client, replica, new SyncOptions
             {
                 StateDbFile = StateDbFile(account),
                 DeviceName = account.DeviceName.Length > 0 ? account.DeviceName : AppInfo.MachineName,
-                ExcludedFolders = () => SettingsService.Get().Account.ExcludedFolderIds.ToHashSet(),
+                Selection = () => SettingsService.Get().Account.Selection,
+                IncludeFolder = SettingsService.IncludeFolder,
             });
-            engine.StatusChanged += (_, status) => Raise(status);
+            engine.StatusChanged += (_, status) =>
+            {
+                Raise(status);
+                if (status.State == SyncState.UpToDate && FilesOnDemand.ReleasePending)
+                {
+                    CheckReleasePending();
+                }
+            };
             engine.ActivityAdded += (_, entry) => ActivityAdded?.Invoke(null, entry);
             engine.SignedOut += (_, _) =>
             {
@@ -144,8 +199,101 @@ public static class SyncService
             engine.SetPaused(IsPaused);
             engine.Start();
             ScheduleResume(settings.PausedUntil);
+            if (FilesOnDemand.ReleasePending)
+            {
+                _releaseTimer = new Timer(_ => CheckReleasePending(), null, ReleaseCheckInterval, ReleaseCheckInterval);
+            }
+
             Log.Info($"Sync started in {replica.Root}");
         }
+    }
+
+    /// <summary>How often the switch to a plain folder looks whether every file that was only online is here now.</summary>
+    internal static TimeSpan ReleaseCheckInterval { get; set; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>The cache of files opened in the app, for the account (every mode; "Nur in der App" its state is the state of MatDrive). Called under <see cref="Gate"/>.</summary>
+    private static void StartAppFiles(AccountSettings account, AppSettings settings)
+    {
+        if (AccountService.CreateClient(account) is not { } client)
+        {
+            return;
+        }
+
+        var files = new AppFiles(client, (AppFilesOptionsForTests ?? (o => o))(new AppFilesOptions
+        {
+            CacheFolder = CacheFolder(account),
+            DeviceName = account.DeviceName.Length > 0 ? account.DeviceName : AppInfo.MachineName,
+            MaxCacheBytes = () => SettingsService.Get().AppCacheLimitMegabytes * (1L << 20),
+        }));
+        files.StatusChanged += (_, status) =>
+        {
+            if (IsAppOnly)
+            {
+                Raise(status);
+            }
+        };
+        files.ActivityAdded += (_, entry) => ActivityAdded?.Invoke(null, entry);
+        files.SignedOut += (_, _) =>
+        {
+            AccountService.MarkExpired();
+            _ = StopAsync();
+        };
+        _appFiles = files;
+        files.Start();
+    }
+
+    /// <summary>Tests: short waits for the cache of opened files.</summary>
+    internal static Func<AppFilesOptions, AppFilesOptions>? AppFilesOptionsForTests { get; set; }
+
+    /// <summary>The cache of an account: <c>&lt;data&gt;/cache/&lt;account key&gt;</c>.</summary>
+    public static string CacheFolder(AccountSettings account) => Path.Combine(AppPaths.CacheDirectory, account.Key);
+
+    /// <summary>The system's trash (tests: a folder of their own).</summary>
+    internal static IRecycleBin RecycleBin() => RecycleBinForTests ?? new Platform.SystemRecycleBin();
+
+    /// <summary>The state database of an account goes (it is a cache: the next start compares both sides from scratch and adopts equal files). The engine is stopped.</summary>
+    internal static void DeleteStateDb(AccountSettings account)
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        foreach (var file in new[] { "", "-wal", "-shm" }.Select(suffix => StateDbFile(account) + suffix))
+        {
+            try
+            {
+                File.Delete(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                Log.Warning($"{file} could not be deleted: {exception.Message}");
+            }
+        }
+    }
+
+    /// <summary>"Normaler Ordner" waits for the files that were only online: when none is left, the sync starts again and the cloud folder is released.</summary>
+    private static void CheckReleasePending()
+    {
+        if (!FilesOnDemand.ReleasePending || _engine is not { } engine || Interlocked.Exchange(ref _releasing, 1) == 1)
+        {
+            return;
+        }
+
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763) && PlaceholderReplica.CountOnlineOnly(engine.Root).Files > 0)
+        {
+            Interlocked.Exchange(ref _releasing, 0);
+            return;
+        }
+
+        Log.Info("Every file that was only online is here: the cloud folder becomes a plain folder");
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await RestartAsync();
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _releasing, 0);
+            }
+        });
     }
 
     /// <summary>
@@ -182,12 +330,22 @@ public static class SyncService
     {
         SyncEngine? engine;
         FileProviderSession? fileProvider;
+        AppFiles? files;
         lock (Gate)
         {
             engine = _engine;
             _engine = null;
             fileProvider = _fileProvider;
             _fileProvider = null;
+            files = _appFiles;
+            _appFiles = null;
+            _releaseTimer?.Dispose();
+            _releaseTimer = null;
+        }
+
+        if (files is not null)
+        {
+            await files.DisposeAsync().ConfigureAwait(false);
         }
 
         if (engine is not null)
@@ -217,6 +375,7 @@ public static class SyncService
     {
         _engine?.Kick();
         _fileProvider?.Kick();
+        _appFiles?.Kick();
     }
 
     /// <summary>Pauses for a while (null: until "Fortsetzen"). With the File Provider: Finder is no longer told about changes of the server meanwhile.</summary>
@@ -298,6 +457,31 @@ public static class SyncService
 
     /// <summary>Files in these folders that changed or are new here and are not uploaded yet (the question before deselecting them); empty without an engine.</summary>
     public static IReadOnlyList<string> UnsyncedLocalFiles(IEnumerable<long> folderIds) => _engine?.UnsyncedLocalFiles(folderIds) ?? [];
+
+    /// <summary>Files in folders a new selection no longer has that changed or are new here (the question of Auswahl before it saves); empty without an engine.</summary>
+    public static IReadOnlyList<string> UnsyncedLocalFiles(SyncSelection next) => _engine?.UnsyncedLocalFiles(next) ?? [];
+
+    /// <summary>Every file of the folder that changed or is new here and is not uploaded yet (before the folder is given up); empty without an engine.</summary>
+    public static IReadOnlyList<string> UnsyncedLocalFiles() => _engine?.UnsyncedLocalFiles() ?? [];
+
+    /// <summary>
+    /// Einstellungen › Einbindung "Ändern …": another folder (empty or new, <see cref="SettingsService.SetFolder"/>). The sync stops, the state database starts from
+    /// scratch (the base of the old folder means nothing in the new one – else its files would look deleted here), the sync starts in the new folder; the old one
+    /// stays as it is (a cloud folder becomes a plain folder).
+    /// </summary>
+    public static async Task ChangeFolderAsync(string folder)
+    {
+        var before = AccountService.Current;
+        var saved = SettingsService.SetFolder(folder);
+        if (string.Equals(AccountService.FolderOf(before), AccountService.FolderOf(saved.Account), StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        await StopAsync();
+        DeleteStateDb(saved.Account);
+        Start();
+    }
 
     private static void ScheduleResume(DateTimeOffset? until)
     {

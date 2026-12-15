@@ -39,6 +39,9 @@ public sealed class OverviewPage : UserControl, IDrivePage
     private readonly Button _syncButton = PageLayout.Button("refresh", "Jetzt abgleichen");
     private readonly Button _pauseButton = PageLayout.Button("pause", "Pausieren");
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    private readonly TextBlock _subtitle = new TextBlock { Text = Subtitle, TextWrapping = TextWrapping.Wrap }.Themed("MatText.Muted");
+
+    private const string Subtitle = "Dein MatDrive als Ordner auf diesem Computer – was hier geändert wird, ist gleich auf dem Server, und umgekehrt.";
 
     public OverviewPage()
     {
@@ -83,7 +86,7 @@ public sealed class OverviewPage : UserControl, IDrivePage
                 Children =
                 {
                     PageLayout.Header(new TextBlock { Text = "Übersicht" }.Themed("MatText.PageTitle"),
-                        new TextBlock { Text = "Dein MatDrive als Ordner auf diesem Computer – was hier geändert wird, ist gleich auf dem Server, und umgekehrt." }.Themed("MatText.Muted")),
+                        _subtitle),
                     body,
                 },
             },
@@ -137,8 +140,12 @@ public sealed class OverviewPage : UserControl, IDrivePage
         _finder.IsVisible = account.IsSignedIn && SyncService.FinderNeedsEnabling;
         _setup.IsVisible = setupRequired;
 
-        _stateTile.Value = Texts.StateWord(state);
-        _stateTile.SetDetail(paused ? SyncService.PausedMessage() : StateDetail(status), Texts.StateIcon(state), Texts.StateToken(state));
+        var appOnly = SyncService.IsAppOnly && account.IsSignedIn && !setupRequired;
+        _stateTile.Value = appOnly && state == SyncState.UpToDate ? "Nur in der App" : Texts.StateWord(state);
+        _stateTile.SetDetail(paused ? SyncService.PausedMessage() : appOnly ? status.Message : StateDetail(status), Texts.StateIcon(state), Texts.StateToken(state));
+        _subtitle.Text = appOnly
+            ? "Dein MatDrive in der App – auf diesem Computer wird kein Ordner abgeglichen; eine geöffnete Datei liegt im Zwischenspeicher, was du speicherst, geht gleich hoch."
+            : Subtitle;
 
         if (status.UsedBytes is { } used)
         {
@@ -157,8 +164,17 @@ public sealed class OverviewPage : UserControl, IDrivePage
         _accountTile.Value = account.IsSignedIn ? (account.DisplayName.Length > 0 ? account.DisplayName : account.UserName) : "Nicht angemeldet";
         _accountTile.Detail = account.IsSignedIn ? $"{Texts.ServerKindName(account.Kind)} · {Host(account.ServerUrl)}" : "MatCloud oder MatDrive";
         var folder = SyncService.Folder;
-        _folderTile.Value = SyncService.IsFileProvider ? "Im Finder" : Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar));
-        _folderTile.Detail = folder;
+        if (appOnly)
+        {
+            var files = SyncService.Files;
+            _folderTile.Value = "Kein Ordner";
+            _folderTile.Detail = files is null ? "Nur in der App" : $"Zwischenspeicher: {Ui.FormatSize(files.CacheBytes)} von höchstens {Ui.FormatSize(SettingsService.Get().AppCacheLimitMegabytes * (1L << 20))}";
+        }
+        else
+        {
+            _folderTile.Value = SyncService.IsFileProvider ? "Im Finder" : Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar));
+            _folderTile.Detail = folder;
+        }
 
         if (status.MassDelete is { } prompt)
         {
@@ -182,6 +198,7 @@ public sealed class OverviewPage : UserControl, IDrivePage
         ShowTransfers(status);
         ShowRecent();
         _openFolderButton.IsEnabled = Directory.Exists(folder);
+        _openFolderButton.IsVisible = _syncButton.IsVisible = _pauseButton.IsVisible = !appOnly; // no folder, nothing to sync or to pause
         _browserButton.IsEnabled = account.IsSignedIn;
         _syncButton.IsEnabled = _pauseButton.IsEnabled = account.IsSignedIn && !setupRequired;
         if (_pauseButton.Content is IconLabel label)

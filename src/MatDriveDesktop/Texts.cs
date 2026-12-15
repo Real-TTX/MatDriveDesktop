@@ -82,6 +82,7 @@ internal static class Texts
     /// <summary>"Aktuell · 14:28" for the title bar.</summary>
     public static string StatusLine(SyncStatus status) => status.State switch
     {
+        SyncState.UpToDate when Core.Business.SyncService.IsAppOnly => status.Message,
         SyncState.UpToDate when status.LastSync is { } last => $"Aktuell · {Ui.FormatTime(last)}",
         _ => status.Message,
     };

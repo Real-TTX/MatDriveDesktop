@@ -48,8 +48,8 @@ internal static class Snapshot
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
         "main-overview", "main-activity", "main-selection", "main-account", "main-folder", "main-settings", "main-about", "main-folded",
-        "main-massdelete", "main-signin", "main-signin-code", "main-setuprequired", "toast",
-        "wizard-folder", "wizard-selection", "wizard-files", "wizard-summary",
+        "main-massdelete", "main-apponly", "main-apponly-settings", "main-signin", "main-signin-code", "main-setuprequired", "toast",
+        "wizard-integration", "wizard-folder", "wizard-selection", "wizard-files", "wizard-summary", "wizard-summary-apponly",
     ];
 
     /// <summary>Every file a snapshot writes (the tray icons are the same in both themes).</summary>
@@ -259,6 +259,20 @@ internal static class Snapshot
         Save(window, folder, $"main-massdelete-{theme}.png", report);
         SyncService.SampleForSnapshots = SampleData.View();
 
+        // "Nur in der App": no folder synced – the overview and Einstellungen › Einbindung
+        SettingsService.SetIntegration(IntegrationMode.AppOnly);
+        SyncService.SampleForSnapshots = SampleData.ViewAppOnly();
+        window.ShowOverview();
+        window.OverviewPage.Refresh();
+        window.RefreshStatus();
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-apponly-{theme}.png", report);
+        window.ShowSettings(Pages.SettingsPage.FolderTab);
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-apponly-settings-{theme}.png", report);
+        SettingsService.SetIntegration(IntegrationMode.Integrated);
+        SyncService.SampleForSnapshots = SampleData.View();
+
         window.IsExiting = true;
         window.Close();
 
@@ -304,7 +318,7 @@ internal static class Snapshot
             window.IsExiting = true;
             window.Close();
 
-            foreach (var step in new[] { Setup.SyncSetupStep.Folder, Setup.SyncSetupStep.Selection, Setup.SyncSetupStep.Files, Setup.SyncSetupStep.Summary })
+            foreach (var step in new[] { Setup.SyncSetupStep.Integration, Setup.SyncSetupStep.Folder, Setup.SyncSetupStep.Selection, Setup.SyncSetupStep.Files, Setup.SyncSetupStep.Summary })
             {
                 var name = $"wizard-{step.ToString().ToLowerInvariant()}-{theme}.png";
                 var wizard = new Setup.SyncSetupWindow();
@@ -317,7 +331,7 @@ internal static class Snapshot
 
                 wizard.Show();
                 Settle(wizard);
-                if (step != Setup.SyncSetupStep.Folder)
+                if (step is not (Setup.SyncSetupStep.Folder or Setup.SyncSetupStep.Integration))
                 {
                     wizard.GoTo(Setup.SyncSetupStep.Selection);
                     wizard.SomeChoice.IsChecked = true;
@@ -333,6 +347,17 @@ internal static class Snapshot
                 wizard.Close();
                 Settle(wizard);
             }
+
+            // "Nur in der App": no folder, no selection – the summary says what that means
+            var appOnly = new Setup.SyncSetupWindow();
+            appOnly.Show();
+            Settle(appOnly);
+            appOnly.IntegrationChoice(IntegrationMode.AppOnly).IsChecked = true;
+            appOnly.GoTo(Setup.SyncSetupStep.Summary);
+            Settle(appOnly, waitLonger: true);
+            Save(appOnly, folder, $"wizard-summary-apponly-{theme}.png", report);
+            appOnly.Close();
+            Settle(appOnly);
         }
         finally
         {

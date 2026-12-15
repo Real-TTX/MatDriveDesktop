@@ -1,6 +1,7 @@
 using MatCloud.Contract.Drive;
 using MatDriveDesktop.Core.Drive;
 using MatDriveDesktop.Core.Infrastructure;
+using MatDriveDesktop.Core.Models;
 
 namespace MatDriveDesktop.Core.Sync;
 
@@ -13,8 +14,14 @@ public sealed record SyncOptions
     /// <summary>The name of this computer (in the names of conflict copies).</summary>
     public required string DeviceName { get; init; }
 
-    /// <summary>Selective sync: the remote folders that are not on this computer (asked at every pass).</summary>
-    public Func<IReadOnlySet<long>> ExcludedFolders { get; init; } = () => new HashSet<long>();
+    /// <summary>Selective sync: what of the drive is on this computer (asked at every pass).</summary>
+    public Func<SyncSelection> Selection { get; init; } = () => SyncSelection.Everything;
+
+    /// <summary>
+    /// Without "Neue Ordner automatisch synchronisieren": a folder made (or moved) here at the top or inside a partial folder is added to the included folders, so
+    /// the next pass keeps it (else it would be deselected right after its upload). The app saves it in the settings; null = nobody to tell (tests keep it in memory).
+    /// </summary>
+    public Action<long>? IncludeFolder { get; init; }
 
     /// <summary>Files up to this size go in one request; larger ones in pieces.</summary>
     public long SimpleUploadLimit { get; init; } = DriveContract.MaxSimpleUploadBytes;
@@ -259,7 +266,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
     public IReadOnlyList<RemoteFolder> RemoteFolders()
     {
         var remote = _db.LoadRemote();
-        var tree = RemoteTree.Build(remote, new HashSet<long>(), null);
+        var tree = RemoteTree.Build(remote, SyncSelection.Everything, null);
         return tree.ByPath.Values.Where(n => n.Kind == EntryKind.Folder)
             .Select(n => new RemoteFolder(n.Id, n.ParentId, n.Name, tree.PathOf[n.Id]))
             .OrderBy(f => f.Path, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -272,10 +279,21 @@ public sealed partial class SyncEngine : IAsyncDisposable
     /// The files in the given folders (and below) that changed here or are new here and are not on the server yet. Deselecting such a folder keeps them on this
     /// computer (the pass removes only unchanged copies), but they are no longer synced: the Auswahl page asks first. Paths relative to the folder, '/'.
     /// </summary>
-    public IReadOnlyList<string> UnsyncedLocalFiles(IEnumerable<long> folderIds)
+    public IReadOnlyList<string> UnsyncedLocalFiles(IEnumerable<long> folderIds) => UnsyncedLocalFilesIn(folderIds);
+
+    /// <summary>
+    /// The files that changed or are new here and lie in folders that <paramref name="next"/> no longer selects (the question before a new selection is saved – in
+    /// either model of the switch "Neue Ordner automatisch synchronisieren").
+    /// </summary>
+    public IReadOnlyList<string> UnsyncedLocalFiles(SyncSelection next) => UnsyncedLocalFilesIn(RemoteTree.Build(_db.LoadRemote(), next, null).ExcludedRoots);
+
+    /// <summary>Every file of the folder that changed or is new here and is not on the server yet (before the folder is given up: another mode of the app).</summary>
+    public IReadOnlyList<string> UnsyncedLocalFiles() => UnsyncedLocalFilesIn(null);
+
+    private IReadOnlyList<string> UnsyncedLocalFilesIn(IEnumerable<long>? folderIds)
     {
-        var ids = folderIds.ToHashSet();
-        if (ids.Count == 0)
+        var ids = folderIds?.ToHashSet();
+        if (ids is { Count: 0 })
         {
             return [];
         }
@@ -283,9 +301,11 @@ public sealed partial class SyncEngine : IAsyncDisposable
         var items = _db.LoadBase();
         var byPath = items.Values.DistinctBy(e => e.Path, SyncPath.Comparer).ToDictionary(e => e.Path, SyncPath.Comparer);
         var result = new List<string>();
-        foreach (var folder in items.Values.Where(e => e.Kind == EntryKind.Folder && ids.Contains(e.Id)))
+        List<string> folders = ids is null ? [""] : items.Values.Where(e => e.Kind == EntryKind.Folder && ids.Contains(e.Id)).Select(e => e.Path).ToList();
+        var excludedTree = ids is null ? RemoteTree.Build(_db.LoadRemote(), EffectiveSelection(), null) : null; // the whole folder: not what is deselected (not synced anyway)
+        foreach (var folderPath in folders)
         {
-            var full = SyncPath.Full(_replica.Root, folder.Path);
+            var full = folderPath.Length == 0 ? _replica.Root : SyncPath.Full(_replica.Root, folderPath);
             if (!Directory.Exists(full))
             {
                 continue;
@@ -305,7 +325,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
             foreach (var file in files)
             {
                 var path = SyncPath.Normalize(Path.GetRelativePath(_replica.Root, file).Replace('\\', '/'));
-                if (IgnoreRules.IsIgnored(SyncPath.Name(path)))
+                if (IgnoreRules.IsIgnored(SyncPath.Name(path)) || excludedTree?.IsExcludedPath(path) == true)
                 {
                     continue;
                 }

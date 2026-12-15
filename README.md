@@ -20,21 +20,29 @@ Menüleiste und gleicht im Hintergrund ab, wie Dropbox oder OneDrive.
 - **Dateien bei Bedarf (Windows):** der Ordner ist ein Cloud-Ordner im Explorer (mit eigenem Eintrag im Navigationsbereich und dem Status jeder
   Datei). Dateien liegen als Platzhalter da und werden erst beim Öffnen geladen; Rechtsklick › **„Immer auf diesem Gerät behalten“** lädt eine
   Datei oder einen Ordner herunter, **„Speicherplatz freigeben“** entfernt die Kopie hier wieder. Wer lieber alles hier hat, wählt in
-  Einstellungen › Ordner **„Alle Dateien herunterladen“**. Kann das Laufwerk keine Platzhalter (FAT/exFAT, Netzlaufwerk, Windows vor 1809),
+  Einstellungen › Einbindung **„Alle Dateien herunterladen“**. Kann das Laufwerk keine Platzhalter (FAT/exFAT, Netzlaufwerk, Windows vor 1809),
   liegt jede Datei im Ordner – die Einstellungen sagen warum.
 - **Im Finder (Mac):** die signierte Mac-App überlässt die Dateien dem File Provider von macOS – MatDrive steht im Finder unter „Orte“
   (`~/Library/CloudStorage/MatDrive-<Konto>`), Dateien kommen beim Öffnen, Rechtsklick › „Herunterladen“ / „Download entfernen“. MatDrive sagt
   dem Finder sofort Bescheid, wenn sich auf dem Server etwas ändert. Ist MatDrive in den Systemeinstellungen noch ausgeschaltet (macOS 15),
   zeigen Übersicht und Menüleiste den Weg dorthin (Allgemein › Anmeldeobjekte & Erweiterungen › Datei-Anbieter).
-- **Einrichtung nach der Anmeldung:** bevor irgendetwas abgeglichen wird, fragt MatDrive in vier Schritten: **wo** der MatDrive-Ordner liegt
+- **So erscheint MatDrive – du entscheidest:** **im Explorer / Finder** (empfohlen, wie oben), als **normaler Ordner** (jede ausgewählte Datei in
+  einem gewöhnlichen Ordner, ohne Explorer- oder Finder-Einbindung) oder **nur in der App** – dann gibt es keinen MatDrive-Ordner, nichts wird
+  abgeglichen, und du öffnest deine Dateien in MatDrive selbst. Eine geöffnete Datei liegt im Zwischenspeicher (höchstens 5 GB, einstellbar); was du
+  speicherst, geht gleich hoch – wurde sie inzwischen auf dem Server geändert, kommt deine Fassung als `… (Konflikt von PC …)` daneben, nichts geht
+  verloren. Umschalten geht jederzeit in Einstellungen › **Einbindung**: zum normalen Ordner lädt MatDrive erst alles herunter, was nur online war;
+  zu „nur in der App“ fragt es, ob der Ordner bleiben (Standard) oder in den Papierkorb soll.
+- **Einrichtung nach der Anmeldung:** bevor irgendetwas abgeglichen wird, fragt MatDrive **wie** es erscheinen soll (Explorer/Finder, normaler
+  Ordner, nur in der App), **wo** der MatDrive-Ordner liegt
   (Standard `~/MatDrive`; ein Ordner, der nicht leer ist, wird zusammengeführt – Systemordner, ganze Laufwerke und Ordner anderer Cloud-Programme
   lehnt MatDrive ab), **was** auf diesen Computer kommt („Alles in MatDrive“ oder „Nur ausgewählte Ordner“), unter Windows **Dateien bei
   Bedarf** oder **alle Dateien**, und zeigt zum Schluss, wie viel heruntergeladen wird und ob es auf das Laufwerk passt. Erst „Synchronisierung
   starten“ legt los. „Später“ lässt dich angemeldet – Übersicht und Infobereich führen zurück („Einrichtung fortsetzen“). Mit dem File Provider
-  (Mac) entscheidet der Finder, die Einrichtung erklärt das nur.
+  (Mac) entscheidet der Finder, die Einrichtung erklärt das nur; „nur in der App“ braucht weder Ordner noch Auswahl.
 - **Auswahl:** ein Ordnerbaum mit Haken – bis in jede Tiefe, z. B. nur `Projekte/A` oder `Projekte/A` und `Projekte/B`. Ein gefülltes Kästchen heißt:
-  nur ein Teil des Ordners liegt hier. Neue Ordner in einem ausgewählten Ordner kommen von selbst dazu (wie bei Dropbox), Dateien direkt in
-  MatDrive sind immer hier. Die Größe jedes Ordners steht daneben. Wer Ordner abwählt, in denen noch nicht hochgeladene Dateien liegen, wird
+  nur ein Teil des Ordners liegt hier. Darunter der Schalter **„Neue Ordner automatisch synchronisieren“**: neue Ordner in einem ausgewählten
+  Ordner kommen immer mit; neue Ordner daneben – ganz oben oder in einem nur teilweise ausgewählten Ordner – nur, wenn der Schalter an ist (Standard,
+  wie bei Dropbox). Ist er aus, bleibt es bei genau den gewählten Ordnern. Dateien direkt in MatDrive sind immer hier. Die Größe jedes Ordners steht daneben. Wer Ordner abwählt, in denen noch nicht hochgeladene Dateien liegen, wird
   gefragt – sie bleiben auf dem Computer, werden aber nicht mehr abgeglichen.
 - **Pausieren** für 30 Minuten, 2 Stunden oder bis morgen – im Infobereich, in der Titelleiste oder in der Übersicht.
 - **Ehrlich bei Problemen:** Namen, die Windows oder der Server nicht erlauben (`< > : " / \ | ? *`, Punkt oder Leerzeichen am Ende), werden
@@ -43,7 +51,7 @@ Menüleiste und gleicht im Hintergrund ab, wie Dropbox oder OneDrive.
   „MatDrive · &lt;Computer&gt;“ an; ältere MatDrive-Server gehen mit E-Mail und App-Passwort. Der Schlüssel liegt geschützt auf diesem Computer
   (Windows DPAPI, macOS-Schlüsselbund).
 - **Im Infobereich / in der Menüleiste:** das Symbol zeigt den Zustand (aktuell, synchronisiert, pausiert, offline, Fehler, nicht angemeldet);
-  das Menü öffnet den Ordner oder den Browser, zeigt die letzten fünf Änderungen und pausiert. Aktualisiert sich selbst (auf Wunsch vollautomatisch).
+  das Menü öffnet den Ordner (bzw. „nur in der App“ das Fenster) oder den Browser, zeigt die letzten fünf Änderungen und pausiert. Aktualisiert sich selbst (auf Wunsch vollautomatisch).
 
 ![Übersicht: Zustand, Speicherplatz, Konto und Ordner, was gerade unterwegs ist](docs/images/main-overview-light.png)
 
@@ -53,9 +61,17 @@ Menüleiste und gleicht im Hintergrund ab, wie Dropbox oder OneDrive.
 |---|---|
 | ![Was hin- und herging, mit Fehlern und Konflikten](docs/images/main-activity-light.png) | ![Der Ordnerbaum: Fotos nur teilweise, ohne das Archiv](docs/images/main-selection-dark.png) |
 
+| Einrichtung: so erscheint MatDrive | Einstellungen › Einbindung |
+|---|---|
+| ![Im Explorer, als normaler Ordner oder nur in der App](docs/images/wizard-integration-light.png) | ![So erscheint MatDrive, der Ordner, Dateien bei Bedarf und der Zwischenspeicher](docs/images/main-folder-light.png) |
+
+| Nur in der App: Übersicht | Nur in der App: Zusammenfassung der Einrichtung |
+|---|---|
+| ![Kein Ordner, nichts wird abgeglichen – der Speicherplatz und was zuletzt hochging](docs/images/main-apponly-light.png) | ![Kein Ordner, Dateien kommen beim Öffnen in den Zwischenspeicher](docs/images/wizard-summary-apponly-dark.png) |
+
 | Einrichtung: der Ordner | Einrichtung: was synchronisiert wird |
 |---|---|
-| ![Wo der MatDrive-Ordner liegt](docs/images/wizard-folder-light.png) | ![Alles oder nur ausgewählte Ordner, im Baum gewählt](docs/images/wizard-selection-light.png) |
+| ![Wo der MatDrive-Ordner liegt](docs/images/wizard-folder-light.png) | ![Alles oder nur ausgewählte Ordner, im Baum gewählt – mit dem Schalter „Neue Ordner automatisch synchronisieren“](docs/images/wizard-selection-light.png) |
 
 | Einrichtung: Dateien bei Bedarf (Windows) | Einrichtung: Zusammenfassung |
 |---|---|
@@ -84,9 +100,9 @@ Das Symbol im Infobereich (Windows) und in der Menüleiste (macOS):
   Benutzerkonto, ohne Administratorrechte; „Beim Anmelden starten“ ist an.
 - **macOS:** `MatDrive-macOS-arm64.dmg` (Apple Silicon) bzw. `-x64.dmg` (Intel), MatDrive nach „Programme“ ziehen.
 
-Beim ersten Start öffnet sich das Fenster zum Anmelden, danach die Einrichtung (Ordner, Auswahl, Dateien bei Bedarf); danach lebt MatDrive im
+Beim ersten Start öffnet sich das Fenster zum Anmelden, danach die Einrichtung (so erscheint MatDrive, Ordner, Auswahl, Dateien bei Bedarf); danach lebt MatDrive im
 Infobereich. Die Installation selbst fragt nur das Übliche (Autostart, Verknüpfung, Updates): beim Installieren ist noch niemand angemeldet,
-die Ordner des Servers lassen sich erst danach wählen. Später änderbar: Einstellungen › Ordner (dort auch „Dateien bei Bedarf“ / „Alle Dateien
+die Ordner des Servers lassen sich erst danach wählen. Später änderbar: Einstellungen › Einbindung (dort auch „Dateien bei Bedarf“ / „Alle Dateien
 herunterladen“) und Auswahl.
 
 ## Grenzen (erste Version)
@@ -96,8 +112,8 @@ herunterladen“) und Auswahl.
   Dateien, die nur online waren, verschwinden aus ihm (sie bleiben auf dem Server).
 - Im Explorer gibt es noch keine Einträge „Link kopieren“ / „Im Browser öffnen“.
 - Ein Konto zur Zeit; geteilte Laufwerke (Shared Drives) noch nicht, nur „Meine Ablage“.
-- Neue Ordner, die in einem ausgewählten (oder teilweise ausgewählten) Ordner entstehen, kommen immer auf diesen Computer – einen Schalter
-  „Neue Ordner automatisch synchronisieren“ gibt es nicht (die Auswahl merkt sich nur, was abgewählt ist).
+- „Nur in der App“: die Seite „Dateien“ (Ordner des Servers durchsehen, öffnen, hochladen, teilen, Versionen) kommt als Nächstes – bis dahin
+  zeigt die App den Zustand, Aktivität und den Zwischenspeicher.
 - Eine Umbenennung nur der Groß-/Kleinschreibung auf diesem Computer wird unter Windows und macOS nicht erkannt.
 
 ## Entwickeln

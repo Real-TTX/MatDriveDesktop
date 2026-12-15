@@ -7,6 +7,7 @@ using Avalonia.Media;
 using MatDesktop;
 using MatDriveDesktop.Core.Business;
 using MatDriveDesktop.Core.Infrastructure;
+using MatDriveDesktop.Core.Models;
 
 namespace MatDriveDesktop.Controls;
 
@@ -34,6 +35,8 @@ public sealed class FolderTree : UserControl
     private FolderSizes? _sizes;
     private long? _current;
     private bool _isLocked;
+    private bool _showingMode;
+    private readonly ToggleSwitch _newFolders = new() { OnContent = "", OffContent = "" };
 
     public FolderTree()
     {
@@ -55,6 +58,23 @@ public sealed class FolderTree : UserControl
         _host.KeyDown += OnKeyDown;
         _host.GotFocus += (_, _) => RefreshCurrent();
         _host.LostFocus += (_, _) => RefreshCurrent();
+        _newFolders.IsCheckedChanged += async (_, _) => await OnNewFoldersChangedAsync();
+        AutomationProperties.SetName(_newFolders, NewFoldersTitle);
+        var newFoldersRow = new DockPanel { Margin = new Thickness(0, 2, 0, 0) };
+        DockPanel.SetDock(_newFolders, Dock.Left);
+        _newFolders.VerticalAlignment = VerticalAlignment.Top;
+        newFoldersRow.Children.Add(_newFolders);
+        newFoldersRow.Children.Add(new StackPanel
+        {
+            Margin = new Thickness(4, 4, 0, 0),
+            Spacing = 2,
+            Children =
+            {
+                new TextBlock { Text = NewFoldersTitle, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = NewFoldersHint, TextWrapping = TextWrapping.Wrap }.Themed("MatText.Muted"),
+            },
+        });
+        NewFoldersRow = newFoldersRow;
         Content = new StackPanel
         {
             Spacing = 8,
@@ -62,8 +82,97 @@ public sealed class FolderTree : UserControl
             {
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { AllButton, NoneButton, _retryButton } },
                 _host,
+                newFoldersRow,
             },
         };
+    }
+
+    /// <summary>The words of the switch below the tree.</summary>
+    public const string NewFoldersTitle = "Neue Ordner automatisch synchronisieren";
+
+    public const string NewFoldersHint =
+        "Neue Ordner in ausgewählten Ordnern kommen immer mit. Neue Ordner daneben – ganz oben in MatDrive oder in einem nur teilweise ausgewählten Ordner – kommen nur, " +
+        "wenn dieser Schalter an ist. Dateien direkt in MatDrive sind immer hier.";
+
+    /// <summary>The switch "Neue Ordner automatisch synchronisieren" (on: the exclusion model, off: the inclusion model of <see cref="FolderSelection"/>).</summary>
+    public ToggleSwitch NewFoldersSwitch => _newFolders;
+
+    /// <summary>The row of the switch with its words.</summary>
+    public Control NewFoldersRow { get; }
+
+    /// <summary>The selection as it is saved (<see cref="Core.Models.AccountSettings.Selection"/>).</summary>
+    public SyncSelection Value => _selection.Value;
+
+    /// <summary>The switch was turned and the folders it needs are being loaded (tests wait for it).</summary>
+    public Task ModeChanging { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    /// The switch: the same ticks in the other model. The folders inside every partial folder are loaded first (the inclusion model names the ticked ones beside
+    /// the unticked ones); when that fails the switch goes back and the words say why.
+    /// </summary>
+    public async Task SetModeAsync(FolderSelectionMode mode)
+    {
+        if (mode == _selection.Mode)
+        {
+            ShowMode();
+            return;
+        }
+
+        var selection = _selection;
+        _newFolders.IsEnabled = false;
+        try
+        {
+            foreach (var folder in selection.FoldersToLoadForModeChange())
+            {
+                if (_source is not { } source)
+                {
+                    throw new InvalidOperationException("Die Ordner des Servers sind nicht geladen.");
+                }
+
+                var children = await source.ChildrenAsync(folder, _cancel.Token);
+                if (selection != _selection)
+                {
+                    return;
+                }
+
+                selection.AddChildren(folder, children);
+            }
+
+            selection.SetMode(mode);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException || IsLoadFailure(exception) && exception is not OperationCanceledException)
+        {
+            Log.Warning($"The selection could not be turned into the other model: {exception.Message}");
+            ShowStatus($"Der Schalter lässt sich gerade nicht umstellen: {exception.Message}", retry: true);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            ShowMode();
+        }
+    }
+
+    private async Task OnNewFoldersChangedAsync()
+    {
+        if (_showingMode)
+        {
+            return;
+        }
+
+        var mode = _newFolders.IsChecked == true ? FolderSelectionMode.Exclude : FolderSelectionMode.Include;
+        ModeChanging = SetModeAsync(mode);
+        await ModeChanging;
+    }
+
+    /// <summary>The switch shows the model of the selection.</summary>
+    private void ShowMode()
+    {
+        _showingMode = true;
+        _newFolders.IsChecked = _selection.Mode == FolderSelectionMode.Exclude;
+        _newFolders.IsEnabled = !_isLocked;
+        _showingMode = false;
     }
 
     /// <summary>Raised after every change of the ticks.</summary>
@@ -104,7 +213,7 @@ public sealed class FolderTree : UserControl
         set
         {
             _isLocked = value;
-            AllButton.IsEnabled = NoneButton.IsEnabled = !value;
+            AllButton.IsEnabled = NoneButton.IsEnabled = _newFolders.IsEnabled = !value;
             RefreshStates();
         }
     }
@@ -124,18 +233,25 @@ public sealed class FolderTree : UserControl
     /// Shows the folders of <paramref name="source"/> (the tree owns it from now on) with <paramref name="excluded"/> not ticked: the top is loaded, and the folders
     /// above each excluded folder are asked, so that the partial ticks show at once; an excluded folder that is gone is dropped.
     /// </summary>
-    public Task LoadAsync(IFolderSource source, IEnumerable<long> excluded)
+    public Task LoadAsync(IFolderSource source, IEnumerable<long> excluded) => LoadAsync(source, SyncSelection.Excluding(excluded));
+
+    /// <summary>
+    /// Shows the folders of <paramref name="source"/> (the tree owns it from now on) with <paramref name="selection"/> ticked – in either model of "Neue Ordner
+    /// automatisch synchronisieren" (the switch below the buttons shows it).
+    /// </summary>
+    public Task LoadAsync(IFolderSource source, SyncSelection selection)
     {
         _cancel.Cancel();
         _cancel = new CancellationTokenSource();
         _source?.Dispose();
         _source = source;
-        _selection = new FolderSelection(excluded);
+        _selection = new FolderSelection(selection);
         _selection.Changed += (_, _) =>
         {
             RefreshStates();
             SelectionChanged?.Invoke(this, EventArgs.Empty);
         };
+        ShowMode();
         var reopen = _expanded.ToList(); // loaded again (F5, back to the page): the open folders stay open
         _expanded.Clear();
         _loading.Clear();
@@ -150,6 +266,7 @@ public sealed class FolderTree : UserControl
         _source?.Dispose();
         _source = null;
         _selection = new FolderSelection([]);
+        ShowMode();
         _expanded.Clear();
         _rows.Children.Clear();
         _rowById.Clear();
@@ -260,7 +377,7 @@ public sealed class FolderTree : UserControl
             var top = await source.ChildrenAsync(null, ct);
             selection.AddChildren(null, top);
             // the folders above each excluded one: the partial ticks reach the top at once
-            foreach (var id in selection.Excluded.ToList())
+            foreach (var id in selection.Ids.ToList())
             {
                 if (await source.AncestorsAsync(id, ct) is { } ancestors)
                 {
@@ -304,9 +421,9 @@ public sealed class FolderTree : UserControl
     {
         if (_source is { } source)
         {
-            var excluded = _selection.Excluded;
+            var value = _selection.Value;
             _source = null; // LoadAsync would dispose it
-            await LoadAsync(source, excluded);
+            await LoadAsync(source, value);
         }
     }
 

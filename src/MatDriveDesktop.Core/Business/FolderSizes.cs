@@ -80,6 +80,34 @@ public sealed class FolderSizes
         return total;
     }
 
+    /// <summary>The bytes that come to this computer with <paramref name="selection"/> (either model of "Neue Ordner automatisch synchronisieren").</summary>
+    public long SelectedBytes(Models.SyncSelection selection)
+    {
+        if (selection.Mode == Models.FolderSelectionMode.Exclude)
+        {
+            return SelectedBytes(selection.FolderIds);
+        }
+
+        var synced = selection.FolderFilter(id => _parentOf.GetValueOrDefault(id));
+        var cache = new Dictionary<long, bool>();
+        long total = 0;
+        foreach (var (parent, size) in _files)
+        {
+            var key = parent ?? 0;
+            if (!cache.TryGetValue(key, out var yes))
+            {
+                yes = cache[key] = synced(parent);
+            }
+
+            if (yes)
+            {
+                total += size;
+            }
+        }
+
+        return total;
+    }
+
     /// <summary>
     /// Lists the whole drive once to know its sizes: the feed from the start (<c>changes?cursor=0</c>, page by page, a reset starts again), or – on a server without
     /// the feed – every folder.

@@ -135,6 +135,173 @@ public sealed class SetupTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => selection.Set(21, include: true));
     }
 
+    // ---- "Neue Ordner automatisch synchronisieren" off: the included folders ----
+
+    [Fact]
+    public async Task Without_new_folders_only_Projekte_A_is_one_inclusion_and_the_same_ticks_map_to_exclusions_and_back()
+    {
+        var selection = await OpenAsync(SyncSelection.Including([]));
+        Assert.Equal(FolderSelectionMode.Include, selection.Mode);
+        Assert.All(Tree, folder => Assert.Equal(CheckState.Unchecked, selection.StateOf(folder.Id)));
+
+        selection.Set(21, include: true);
+        Assert.Equal([21L], selection.Included);
+        Assert.Empty(selection.Excluded);
+        Assert.Equal(CheckState.Partial, selection.StateOf(2));
+        Assert.Equal(CheckState.Checked, selection.StateOf(211));
+        Assert.Equal(CheckState.Unchecked, selection.StateOf(22));
+        Assert.Equal([21L], selection.SelectedRoots());
+
+        // A and B; then the switch on: the same ticks as exclusions (the other top folders and C), and off again
+        selection.Toggle(22);
+        Assert.Equal([21L, 22L], selection.Included);
+        selection.SetMode(FolderSelectionMode.Exclude);
+        Assert.Equal([1L, 3L, 23L], selection.Excluded);
+        Assert.Equal(SyncSelection.Excluding([1, 3, 23]), selection.Value);
+        Assert.Equal(CheckState.Partial, selection.StateOf(2));
+        selection.SetMode(FolderSelectionMode.Include);
+        Assert.Equal([21L, 22L], selection.Included);
+
+        // a click on the partial Projekte ticks it fully: one inclusion swallows the two
+        selection.Toggle(2);
+        Assert.Equal([2L], selection.Included);
+
+        // unticking A inside the ticked Projekte: Projekte partial, its other folders included instead
+        selection.Set(21, include: false);
+        Assert.Equal([22L, 23L], selection.Included);
+        Assert.Equal(CheckState.Partial, selection.StateOf(2));
+
+        // "Alle auswählen" = every folder at the top (new ones next to them still not), "Keine" = none
+        selection.SelectAll();
+        Assert.Equal([1L, 2L, 3L], selection.Included);
+        Assert.All(Tree, folder => Assert.Equal(CheckState.Checked, selection.StateOf(folder.Id)));
+        Assert.False(selection.IsEverything);
+        selection.SelectNone();
+        Assert.Empty(selection.Included);
+        Assert.Equal(SyncSelection.Including([]), selection.Value);
+    }
+
+    [Fact]
+    public async Task The_switch_needs_the_folders_inside_every_partial_folder_and_the_saved_inclusions_show_the_same_ticks_again()
+    {
+        var excluding = await OpenAsync(SyncSelection.Excluding([22]), loadAll: false);
+        Assert.Equal([2L], excluding.FoldersToLoadForModeChange());
+        Assert.Throws<InvalidOperationException>(() => excluding.SetMode(FolderSelectionMode.Include));
+        excluding.AddChildren(2, Nodes(2));
+        excluding.SetMode(FolderSelectionMode.Include);
+        Assert.Equal([1L, 3L, 21L, 23L], excluding.Included);
+
+        // the tree opens again with the inclusions: the folders above them partial at once, nothing inside loaded
+        var again = await OpenAsync(SyncSelection.Including([211, 12]), loadAll: false);
+        Assert.Equal(CheckState.Partial, again.StateOf(1));
+        Assert.Equal(CheckState.Partial, again.StateOf(2));
+        Assert.Equal(CheckState.Partial, again.StateOf(21));
+        Assert.Equal(CheckState.Unchecked, again.StateOf(3));
+        Assert.Equal(CheckState.Checked, again.StateOf(12));
+        Assert.Equal([12L, 211L], again.Included);
+
+        // an inclusion inside another one is not saved; one that is gone is forgotten
+        var nested = await OpenAsync(SyncSelection.Including([2, 211, 999]));
+        Assert.Equal([2L], nested.Included);
+    }
+
+    [Fact]
+    public void The_sizes_of_a_selection_without_new_folders_count_the_ticked_folders_the_loose_files_and_the_files_of_partial_folders()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var nodes = Tree.Select(f => new RemoteNode(f.Id, f.ParentId, EntryKind.Folder, f.Name, 0, null, null, now, null)).ToList();
+        var id = 1000L;
+        void File(long? parent, long bytes) => nodes.Add(new RemoteNode(id++, parent, EntryKind.File, $"f{id}", bytes, "\"1\"", null, now, null));
+        File(null, 1);     // loose at the top: always
+        File(2, 10);       // loose in the partial Projekte
+        File(21, 100);     // Projekte/A: included
+        File(211, 1000);   // Projekte/A/A1: inside it
+        File(22, 10_000);  // Projekte/B: no
+        File(1, 100_000);  // Fotos: no
+        var sizes = FolderSizes.From(nodes);
+        Assert.Equal(1111L, sizes.SelectedBytes(SyncSelection.Including([21])));
+        Assert.Equal(1L, sizes.SelectedBytes(SyncSelection.Including([])));
+        Assert.Equal(sizes.SelectedBytes(SyncSelection.Excluding([1, 3, 22, 23])), sizes.SelectedBytes(SyncSelection.Including([21])));
+    }
+
+    [Fact]
+    public async Task Settings_of_release_0_1_6_keep_their_exclusions_with_the_switch_on_and_appear_in_Explorer()
+    {
+        // what 0.1.6 wrote: exclusions, no selection mode, no inclusions, no integration, no cache limit
+        Directory.CreateDirectory(AppPaths.DataDirectory);
+        File.WriteAllText(AppPaths.SettingsFile, """
+            {
+              "Theme": "System",
+              "FilesOnDemand": true,
+              "WindowShownOnce": true,
+              "Account": {
+                "Kind": "MatDrive",
+                "ServerUrl": "https://drive.test",
+                "UserName": "admin@example.com",
+                "DeviceName": "ANNA-PC",
+                "Folder": "C:\\Users\\Anna\\MatDrive",
+                "ExcludedFolderIds": [ 7, 12 ],
+                "SetupCompleted": true,
+                "SyncRootPath": ""
+              }
+            }
+            """);
+        SettingsStore.Reset();
+        var settings = SettingsService.Get();
+        Assert.Equal(IntegrationMode.Integrated, settings.Integration);
+        Assert.Equal(5120, settings.AppCacheLimitMegabytes);
+        Assert.Equal(FolderSelectionMode.Exclude, settings.Account.SelectionMode);
+        Assert.Empty(settings.Account.IncludedFolderIds);
+        Assert.Equal(SyncSelection.Excluding([7, 12]), settings.Account.Selection);
+        Assert.True(settings.Account.Selection.SyncsNewFolders);
+
+        // the tree shows the switch on and the same ticks; saving the other model keeps only its own ids
+        var selection = await OpenAsync(settings.Account.Selection);
+        Assert.Equal(FolderSelectionMode.Exclude, selection.Mode);
+        Assert.Equal(CheckState.Partial, selection.StateOf(1));
+        SettingsService.SetSelection(SyncSelection.Including([21]));
+        var account = SettingsService.Get().Account;
+        Assert.Equal(FolderSelectionMode.Include, account.SelectionMode);
+        Assert.Equal([21L], account.IncludedFolderIds);
+        Assert.Empty(account.ExcludedFolderIds);
+        Assert.DoesNotContain("\"Selection\"", File.ReadAllText(AppPaths.SettingsFile)); // the computed selection is not written
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task The_setup_saves_a_selection_without_new_folders_and_a_new_folder_next_to_it_stays_on_the_server()
+    {
+        var server = new FakeDriveServer();
+        server.AddFolder("Projekte");
+        server.AddFolder("Projekte/A");
+        server.AddFolder("Projekte/B");
+        server.AddFile("Projekte/A/a.txt", "a");
+        server.AddFile("Projekte/lose.txt", "lose");
+        AccountService.HandlerForTests = () => server;
+        var folder = Path.Combine(_data.Folder, "MatDrive");
+        SettingsService.SetFolder(folder);
+        await AccountService.SignInWithAppPasswordAsync(FakeDriveServer.Url, FakeDriveServer.Email, FakeDriveServer.Password, "ANNA-PC");
+        SetupService.Complete(new SetupPlan(folder, SyncSelection.Including([server.IdOf("Projekte/A")]), FilesOnDemand: false));
+        Assert.Equal(FolderSelectionMode.Include, AccountService.Current.SelectionMode);
+        await SyncService.RestartAsync();
+        await Until(() => File.Exists(Path.Combine(folder, "Projekte", "A", "a.txt")) && File.Exists(Path.Combine(folder, "Projekte", "lose.txt")));
+        Assert.False(Directory.Exists(Path.Combine(folder, "Projekte", "B")));
+
+        // a folder made here inside the partial Projekte: uploaded, included (saved), kept
+        Directory.CreateDirectory(Path.Combine(folder, "Projekte", "Hier"));
+        File.WriteAllText(Path.Combine(folder, "Projekte", "Hier", "h.txt"), "hier");
+        File.SetLastWriteTimeUtc(Path.Combine(folder, "Projekte", "Hier", "h.txt"), DateTime.UtcNow.AddSeconds(-10));
+        SyncService.Kick();
+        await Until(() => server.Exists("Projekte/Hier/h.txt") && AccountService.Current.IncludedFolderIds.Contains(server.IdOf("Projekte/Hier")));
+        server.AddFolder("Projekte/Neu");
+        server.AddFile("Projekte/Neu/n.txt", "neu");
+        server.AddFile("Projekte/A/später.txt", "später");
+        await Until(() => File.Exists(Path.Combine(folder, "Projekte", "A", "später.txt")));
+        await Task.Delay(500);
+        Assert.False(Directory.Exists(Path.Combine(folder, "Projekte", "Neu")));
+        Assert.True(File.Exists(Path.Combine(folder, "Projekte", "Hier", "h.txt")));
+    }
+
     // ---- the folders of the server ----
 
     [Fact]
@@ -214,7 +381,7 @@ public sealed class SetupTests : IDisposable
     [Fact]
     public void The_estimate_warns_when_the_download_does_not_fit_and_placeholders_need_no_room()
     {
-        var plan = new SetupPlan("C:/MatDrive", [], FilesOnDemand: false);
+        var plan = new SetupPlan("C:/MatDrive", SyncSelection.Everything, FilesOnDemand: false);
         var sizes = SampleData.Sizes();
         var fits = SetupService.Estimate(plan, sizes, DownloadMode.Everything, 200L << 30);
         Assert.Equal(sizes.TotalBytes, fits.DownloadBytes);
@@ -223,7 +390,7 @@ public sealed class SetupTests : IDisposable
         var tight = SetupService.Estimate(plan, sizes, DownloadMode.Everything, sizes.TotalBytes);
         Assert.False(tight.Fits); // no room left beside it
 
-        var smaller = SetupService.Estimate(plan with { ExcludedFolderIds = [7] }, sizes, DownloadMode.Everything, 2L << 30);
+        var smaller = SetupService.Estimate(plan with { Selection = SyncSelection.Excluding([7]) }, sizes, DownloadMode.Everything, 2L << 30);
         Assert.True(smaller.Fits);
         Assert.Equal(sizes.TotalBytes - sizes.BytesOf(7), smaller.SelectedBytes);
 
@@ -324,7 +491,7 @@ public sealed class SetupTests : IDisposable
         // only Projekte/A
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "Schon hier.txt"), "lokal"); // not empty: merged
-        SetupService.Complete(new SetupPlan(folder, [server.IdOf("Projekte/B")], FilesOnDemand: false));
+        SetupService.Complete(new SetupPlan(folder, SyncSelection.Excluding([server.IdOf("Projekte/B")]), FilesOnDemand: false));
         var account = AccountService.Current;
         Assert.True(account.SetupCompleted);
         Assert.Equal([server.IdOf("Projekte/B")], account.ExcludedFolderIds);
@@ -377,12 +544,12 @@ public sealed class SetupTests : IDisposable
         SettingsService.SetFolder(folder);
         await AccountService.SignInWithAppPasswordAsync(FakeDriveServer.Url, FakeDriveServer.Email, FakeDriveServer.Password, "ANNA-PC");
 
-        var refused = Assert.Throws<BusinessException>(() => SetupService.Complete(new SetupPlan(Path.Combine(_data.Folder, "Windows"), [], true)));
+        var refused = Assert.Throws<BusinessException>(() => SetupService.Complete(new SetupPlan(Path.Combine(_data.Folder, "Windows"), SyncSelection.Everything, true)));
         Assert.Equal(nameof(AccountSettings.Folder), refused.Field);
         Assert.True(SetupService.IsRequiredNow);
 
         AccessPolicy.UsePolicyReaderForTests(name => name == "LockConfiguration");
-        SetupService.Complete(new SetupPlan(Path.Combine(_data.Folder, "Anders"), [42], false));
+        SetupService.Complete(new SetupPlan(Path.Combine(_data.Folder, "Anders"), SyncSelection.Excluding([42]), false));
         Assert.False(SetupService.IsRequiredNow);
         Assert.Equal(folder, AccountService.Current.Folder);
         Assert.Empty(AccountService.Current.ExcludedFolderIds);
@@ -419,13 +586,15 @@ public sealed class SetupTests : IDisposable
 
     // ---- helpers ----
 
-    /// <summary>A selection as the tree opens it: the top, the ancestry of the excluded folders and – <paramref name="loadAll"/> – every folder inside.</summary>
-    private static async Task<FolderSelection> OpenAsync(IReadOnlyList<long> excluded, bool loadAll = true)
+    private static Task<FolderSelection> OpenAsync(IReadOnlyList<long> excluded, bool loadAll = true) => OpenAsync(SyncSelection.Excluding(excluded), loadAll);
+
+    /// <summary>A selection as the tree opens it: the top, the ancestry of the stored folders and – <paramref name="loadAll"/> – every folder inside.</summary>
+    private static async Task<FolderSelection> OpenAsync(SyncSelection stored, bool loadAll = true)
     {
         using var source = new ListFolderSource(Tree);
-        var selection = new FolderSelection(excluded);
+        var selection = new FolderSelection(stored);
         selection.AddChildren(null, await source.ChildrenAsync(null, CancellationToken.None));
-        foreach (var id in selection.Excluded.ToList())
+        foreach (var id in selection.Ids.ToList())
         {
             if (await source.AncestorsAsync(id, CancellationToken.None) is { } ancestors)
             {

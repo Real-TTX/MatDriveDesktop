@@ -1,3 +1,5 @@
+using MatDriveDesktop.Core.Models;
+
 namespace MatDriveDesktop.Core.Business;
 
 /// <summary>The tick of a folder in the tree of selective sync.</summary>
@@ -6,7 +8,7 @@ public enum CheckState
     /// <summary>The folder and everything in it is on this computer.</summary>
     Checked,
 
-    /// <summary>The folder is only on the server (it, or a folder above it, is excluded).</summary>
+    /// <summary>The folder is only on the server (it, or a folder above it, is not selected).</summary>
     Unchecked,
 
     /// <summary>The folder is on this computer (its own files too), but some folders inside it are not.</summary>
@@ -17,19 +19,22 @@ public enum CheckState
 public sealed record FolderNode(long Id, long? ParentId, string Name);
 
 /// <summary>
-/// The tri-state selection of folders for selective sync, kept as the model the engine reads: the <b>minimal set of excluded folder ids</b>
-/// (<see cref="Models.AccountSettings.ExcludedFolderIds"/>, honoured at any depth by the engine's RemoteTree). The tree is loaded lazily, so this knows only the
-/// folders loaded so far (<see cref="AddChildren"/>) and the folders above each excluded one (<see cref="AddAncestry"/>, asked from the server when the tree opens).
+/// The tri-state selection of folders for selective sync, kept as the model the engine reads (<see cref="SyncSelection"/>) – in one of the two models of the switch
+/// "Neue Ordner automatisch synchronisieren" (<see cref="Mode"/>), always the <b>minimal set</b> of ids:
 /// <list type="bullet">
-/// <item>A folder is <see cref="CheckState.Unchecked"/> when it or a folder above it is excluded, <see cref="CheckState.Partial"/> when an excluded folder lies
-/// somewhere below it, else <see cref="CheckState.Checked"/>.</item>
-/// <item>Unticking a folder excludes it and forgets the exclusions below it (they are inside it now).</item>
-/// <item>Ticking a folder includes its whole subtree; when it was unticked because of a folder above, that folder becomes partial: it is no longer excluded, and
-/// every sibling on the way down from it is excluded instead (so "only <c>Projekte/A</c>" or "<c>Projekte/A</c> and <c>Projekte/B</c>" can be said).</item>
-/// <item>A partial folder is itself included: the files directly in it are synced; so are folders that appear later inside an included or partial folder
-/// (like Dropbox) – only the excluded ids stay away.</item>
-/// <item>Clicking a partial folder ticks it fully (the usual cycle of a tri-state box).</item>
+/// <item><see cref="FolderSelectionMode.Exclude"/> (switch on): the top-most unticked folders. A folder is <see cref="CheckState.Unchecked"/> when it or a folder
+/// above it is excluded, <see cref="CheckState.Partial"/> when an excluded folder lies below it, else <see cref="CheckState.Checked"/>. A folder that appears later
+/// anywhere outside an excluded folder is synced.</item>
+/// <item><see cref="FolderSelectionMode.Include"/> (switch off): the top-most fully ticked folders. A folder is <see cref="CheckState.Checked"/> when it or a folder
+/// above it is included, <see cref="CheckState.Partial"/> when an included folder lies below it, else <see cref="CheckState.Unchecked"/>. A folder that appears later
+/// inside a ticked folder is synced, one next to them (at the top, in a partial folder) is not.</item>
 /// </list>
+/// The rules of the ticks are the same in both: ticking a folder takes its whole subtree; unticking a folder that is ticked because of a folder above makes that
+/// folder partial and keeps the siblings on the way down ("only <c>Projekte/A</c>" in the exclusion model = <c>[other top folders, Projekte/B, Projekte/C]</c>, in
+/// the inclusion model = <c>[Projekte/A]</c>); a click on a partial folder ticks it fully. A partial folder is itself synced (its loose files too). The tree is
+/// loaded lazily, so this knows only the folders loaded so far (<see cref="AddChildren"/>) and the folders above each stored id (<see cref="AddAncestry"/>, asked
+/// from the server when the tree opens). <see cref="SetMode"/> turns one model into the other with the same ticks (it needs the folders inside every partial folder:
+/// <see cref="FoldersToLoadForModeChange"/>).
 /// </summary>
 public sealed class FolderSelection
 {
@@ -38,18 +43,39 @@ public sealed class FolderSelection
     private readonly Dictionary<long, long?> _parentOf = [];
     private readonly Dictionary<long, string> _names = [];
     private readonly Dictionary<long, List<long>> _children = [];
-    private readonly HashSet<long> _excluded;
+    private readonly HashSet<long> _ids;
 
-    public FolderSelection(IEnumerable<long> excluded) => _excluded = [.. excluded];
+    /// <summary>A selection of the exclusion model (the switch on).</summary>
+    public FolderSelection(IEnumerable<long> excluded) : this(SyncSelection.Excluding(excluded))
+    {
+    }
+
+    public FolderSelection(SyncSelection selection)
+    {
+        Mode = selection.Mode;
+        _ids = [.. selection.FolderIds];
+    }
 
     /// <summary>Raised after every change of the selection.</summary>
     public event EventHandler? Changed;
 
-    /// <summary>The minimal set of excluded folders: the excluded ones that are not inside another excluded folder, in ascending order.</summary>
-    public IReadOnlyList<long> Excluded => _excluded.Where(id => !Ancestors(id).Any(_excluded.Contains)).Order().ToList();
+    /// <summary>The model: excluded (the switch "Neue Ordner automatisch synchronisieren" on) or included folders (off).</summary>
+    public FolderSelectionMode Mode { get; private set; }
 
-    /// <summary>Everything is synced (no folder excluded).</summary>
-    public bool IsEverything => _excluded.Count == 0;
+    /// <summary>The minimal set of the model's ids: those not inside another of the set, ascending.</summary>
+    public IReadOnlyList<long> Ids => _ids.Where(id => !Ancestors(id).Any(_ids.Contains)).Order().ToList();
+
+    /// <summary>The minimal set of excluded folders (empty in the inclusion model).</summary>
+    public IReadOnlyList<long> Excluded => Mode == FolderSelectionMode.Exclude ? Ids : [];
+
+    /// <summary>The minimal set of included folders (empty in the exclusion model).</summary>
+    public IReadOnlyList<long> Included => Mode == FolderSelectionMode.Include ? Ids : [];
+
+    /// <summary>The selection as it is saved and the engine reads it.</summary>
+    public SyncSelection Value => SyncSelection.Of(Mode, Ids);
+
+    /// <summary>Everything is synced, also what comes later (the exclusion model, nothing excluded).</summary>
+    public bool IsEverything => Mode == FolderSelectionMode.Exclude && _ids.Count == 0;
 
     /// <summary>The children of the top (or of a folder) are loaded.</summary>
     public bool IsLoaded(long? parentId) => _children.ContainsKey(parentId ?? Top);
@@ -108,17 +134,23 @@ public sealed class FolderSelection
         _parentOf[id] = parent;
     }
 
-    /// <summary>An excluded folder that is gone on the server (deleted, trashed): nothing to keep away any more.</summary>
-    public void Forget(long id) => _excluded.Remove(id);
+    /// <summary>A stored folder that is gone on the server (deleted, trashed): nothing to keep away or to keep any more.</summary>
+    public void Forget(long id) => _ids.Remove(id);
 
     public CheckState StateOf(long id)
     {
-        if (_excluded.Contains(id) || Ancestors(id).Any(_excluded.Contains))
+        var marked = _ids.Contains(id) || Ancestors(id).Any(_ids.Contains);
+        if (marked)
         {
-            return CheckState.Unchecked;
+            return Mode == FolderSelectionMode.Exclude ? CheckState.Unchecked : CheckState.Checked;
         }
 
-        return _excluded.Any(excluded => Ancestors(excluded).Contains(id)) ? CheckState.Partial : CheckState.Checked;
+        if (_ids.Any(other => Ancestors(other).Contains(id)))
+        {
+            return CheckState.Partial;
+        }
+
+        return Mode == FolderSelectionMode.Exclude ? CheckState.Checked : CheckState.Unchecked;
     }
 
     /// <summary>The state after a click: checked and partial → unchecked / checked; unchecked → checked.</summary>
@@ -127,27 +159,30 @@ public sealed class FolderSelection
     /// <summary>Ticks (the folder with everything in it) or unticks (the folder with everything in it) a folder.</summary>
     public void Set(long id, bool include)
     {
-        // the exclusions below go either way: unticked, they are inside the folder now; ticked, the whole subtree is wanted
-        _excluded.RemoveWhere(excluded => Ancestors(excluded).Contains(id));
-        if (!include)
+        // the ids below go either way: the folder takes its whole subtree now (all in, or all out)
+        _ids.RemoveWhere(other => Ancestors(other).Contains(id));
+
+        // "mark" = add to the model's set: unticking in the exclusion model, ticking in the inclusion model
+        var mark = include == (Mode == FolderSelectionMode.Include);
+        if (mark)
         {
-            if (!Ancestors(id).Any(_excluded.Contains))
+            if (!Ancestors(id).Any(_ids.Contains))
             {
-                _excluded.Add(id);
+                _ids.Add(id);
             }
 
             OnChanged();
             return;
         }
 
-        if (!_excluded.Remove(id))
+        if (!_ids.Remove(id))
         {
-            // unticked because of a folder above: that one becomes partial, the siblings on the way down are excluded instead
+            // marked because of a folder above: that one becomes partial, the siblings on the way down are marked instead
             var path = Ancestors(id).Reverse().Append(id).ToList(); // from the top down to the folder
-            var from = path.FindIndex(_excluded.Contains);
+            var from = path.FindIndex(_ids.Contains);
             if (from >= 0)
             {
-                _excluded.Remove(path[from]);
+                _ids.Remove(path[from]);
                 for (var i = from; i < path.Count - 1; i++)
                 {
                     if (!_children.TryGetValue(path[i], out var siblings))
@@ -157,7 +192,7 @@ public sealed class FolderSelection
 
                     foreach (var sibling in siblings.Where(s => s != path[i + 1]))
                     {
-                        _excluded.Add(sibling);
+                        _ids.Add(sibling);
                     }
                 }
             }
@@ -166,23 +201,82 @@ public sealed class FolderSelection
         OnChanged();
     }
 
-    /// <summary>"Alle auswählen": nothing excluded.</summary>
+    /// <summary>"Alle auswählen": every folder ticked (the inclusion model: every folder at the top – needs the top loaded).</summary>
     public void SelectAll()
     {
-        _excluded.Clear();
+        var top = Mode == FolderSelectionMode.Include ? TopFolders() : [];
+        _ids.Clear();
+        _ids.UnionWith(top);
+
         OnChanged();
     }
 
-    /// <summary>"Keine": every folder at the top excluded (the files directly in MatDrive stay synced). Needs the top loaded.</summary>
+    /// <summary>"Keine": no folder ticked (the files directly in MatDrive stay synced). The exclusion model needs the top loaded.</summary>
     public void SelectNone()
     {
-        if (!_children.TryGetValue(Top, out var top))
+        var top = Mode == FolderSelectionMode.Exclude ? TopFolders() : [];
+        _ids.Clear();
+        _ids.UnionWith(top);
+
+        OnChanged();
+    }
+
+    /// <summary>
+    /// The folders whose folders must be loaded before <see cref="SetMode"/> can turn the model around: the top and every partial folder (the folders above a stored
+    /// id) that is not loaded yet, top-most first.
+    /// </summary>
+    public IReadOnlyList<long?> FoldersToLoadForModeChange()
+    {
+        var result = new List<long?>();
+        if (!IsLoaded(null))
         {
-            throw new InvalidOperationException("The folders at the top are not loaded.");
+            result.Add(null);
         }
 
-        _excluded.Clear();
-        _excluded.UnionWith(top);
+        var partial = _ids.SelectMany(Ancestors).Distinct().Where(id => !_children.ContainsKey(id));
+        result.AddRange(partial.OrderBy(id => Ancestors(id).Count()).Select(id => (long?)id));
+        return result;
+    }
+
+    /// <summary>
+    /// The switch "Neue Ordner automatisch synchronisieren": the same ticks in the other model – on: the unticked folders whose parent is the top or partial are
+    /// excluded; off: the ticked folders whose parent is the top or partial are included. Throws when a folder needed is not loaded
+    /// (<see cref="FoldersToLoadForModeChange"/>).
+    /// </summary>
+    public void SetMode(FolderSelectionMode mode)
+    {
+        if (mode == Mode)
+        {
+            return;
+        }
+
+        if (FoldersToLoadForModeChange().Count > 0)
+        {
+            throw new InvalidOperationException("The folders inside the partial folders are not loaded.");
+        }
+
+        var wanted = mode == FolderSelectionMode.Include ? CheckState.Checked : CheckState.Unchecked;
+        var next = new List<long>();
+        var queue = new Queue<long>([Top]);
+        while (queue.Count > 0)
+        {
+            foreach (var child in _children.GetValueOrDefault(queue.Dequeue()) ?? [])
+            {
+                var state = StateOf(child);
+                if (state == wanted)
+                {
+                    next.Add(child);
+                }
+                else if (state == CheckState.Partial)
+                {
+                    queue.Enqueue(child);
+                }
+            }
+        }
+
+        Mode = mode;
+        _ids.Clear();
+        _ids.UnionWith(next);
         OnChanged();
     }
 
@@ -228,6 +322,9 @@ public sealed class FolderSelection
             yield return above;
         }
     }
+
+    private List<long> TopFolders() =>
+        _children.TryGetValue(Top, out var top) ? top : throw new InvalidOperationException("The folders at the top are not loaded.");
 
     private static long? NullIfTop(long? parentId) => parentId is null or Top ? null : parentId;
 
