@@ -78,6 +78,17 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>NSAllowsLocalNetworking</key>
     <true/>
   </dict>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>info.schmoldt.matdrive.desktop</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>matdrive</string>
+      </array>
+    </dict>
+  </array>
 </dict>
 </plist>
 PLIST

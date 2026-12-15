@@ -31,3 +31,10 @@ macOS cannot be run on the development PC; CI builds and tests it (macos-15-inte
    Finder's "Orte" entry is gone, the log says `Integration: Integrated → PlainFolder` and `Sync started in /Users/<you>/MatDrive`, and the selection is
    downloaded into `~/MatDrive`. Back to "Im Finder (empfohlen)": the domain is there again, `~/MatDrive` stays as a plain folder (no longer synced).
 8. **Nur in der App:** the domain goes, no folder is synced, the menu bar has no "MatDrive-Ordner öffnen" and no pause, the state reads "Nur in der App".
+9. **Dateien** (both builds): the page lists the drive, Öffnen opens a file with its program (File Provider: the file of the domain when it is there,
+   else a copy in the cache), dropping a file from Finder onto the page uploads it, Freigeben … / Versionen … open their dialogs.
+10. **Finder's actions** (signed build, 15.12.2026): right-click on a file in `~/Library/CloudStorage/MatDrive-<account>` › MatDrive's entries
+    "Freigeben …", "Link kopieren", "Versionen …", "Im Browser öffnen" (macOS may show them under a submenu of the app). Each brings MatDrive forward
+    with its dialog (or copies the link with a notification, or opens the browser) – also when MatDrive was not running (the `matdrive://` address starts
+    it). The log of the extension (`log stream --predicate 'subsystem == "info.schmoldt.matdrive.desktop.fileprovider"'`, category `actions`) says
+    whether the address was opened; when the sandbox refused it, the request file did the work (MatDrive's log: `Command …`).

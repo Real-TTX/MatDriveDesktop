@@ -32,6 +32,19 @@ Menüleiste und gleicht im Hintergrund ab, wie Dropbox oder OneDrive.
   speicherst, geht gleich hoch – wurde sie inzwischen auf dem Server geändert, kommt deine Fassung als `… (Konflikt von PC …)` daneben, nichts geht
   verloren. Umschalten geht jederzeit in Einstellungen › **Einbindung**: zum normalen Ordner lädt MatDrive erst alles herunter, was nur online war;
   zu „nur in der App“ fragt es, ob der Ordner bleiben (Standard) oder in den Papierkorb soll.
+- **Dateien – alles in der App:** die Seite **Dateien** zeigt deinen Drive auf dem Server, Ordner für Ordner (auch was nicht auf diesem Computer liegt;
+  in den Ordner-Arten steht bei jedem Element, ob es hier ist, nur online oder nicht ausgewählt), dazu die **Suche** im ganzen Drive und die Ansichten
+  **Zuletzt**, **Mit Stern** und **Papierkorb** (Wiederherstellen, endgültig löschen). Öffnen (mit dem Programm, das das System dafür hat),
+  **Hochladen** – auch per Drag & Drop von Dateien und ganzen Ordnern auf die Seite –, Neuer Ordner, Umbenennen (F2), Verschieben, Stern, Herunterladen,
+  Im Ordner zeigen, Im Browser öffnen, In den Papierkorb (Entf) – über die Knöpfe und mit der rechten Maustaste. In „nur in der App“ ist sie die Startseite.
+- **Freigeben:** ein **Link** für jeden, der ihn hat – mit Passwort, bis zu einem Tag, mit „Hochladen erlauben“ (Ordner) oder ohne Download, mit einer Notiz –,
+  ändern, kopieren, löschen; oder an **Personen** mit Konto auf dem Server, als **Leser** oder **Bearbeiter** (MatCloud: E-Mail-Adresse oder Benutzername).
+  **Link kopieren** legt beim ersten Mal einen einfachen Link an und kopiert ihn.
+- **Alte Versionen:** **Versionen …** zeigt jede gespeicherte Fassung einer Datei (wann, wie groß, von welchem Gerät und wem, woher), öffnet eine alte
+  schreibgeschützt („Angebot (Version 3).pdf“), speichert sie woanders oder **stellt sie wieder her** – als neue Version, nichts geht verloren.
+- **Im Explorer (Windows) und im Finder (Mac):** Rechtsklick auf eine Datei oder einen Ordner im MatDrive-Ordner › **MatDrive** › **Freigeben …**,
+  **Link kopieren**, **Versionen …**, **Im Browser öffnen** – MatDrive öffnet den Dialog (oder kopiert den Link und sagt Bescheid). Unter Windows 11
+  stehen die Einträge unter „Weitere Optionen anzeigen“; im Finder braucht es die signierte Mac-App mit dem File Provider.
 - **Einrichtung nach der Anmeldung:** bevor irgendetwas abgeglichen wird, fragt MatDrive **wie** es erscheinen soll (Explorer/Finder, normaler
   Ordner, nur in der App), **wo** der MatDrive-Ordner liegt
   (Standard `~/MatDrive`; ein Ordner, der nicht leer ist, wird zusammengeführt – Systemordner, ganze Laufwerke und Ordner anderer Cloud-Programme
@@ -56,6 +69,14 @@ Menüleiste und gleicht im Hintergrund ab, wie Dropbox oder OneDrive.
 ![Übersicht: Zustand, Speicherplatz, Konto und Ordner, was gerade unterwegs ist](docs/images/main-overview-light.png)
 
 ## Screenshots
+
+| Dateien | Freigeben: ein Link mit Passwort und Ablaufdatum |
+|---|---|
+| ![Der Drive auf dem Server: Ordner, wo jedes Element liegt, wer es wann geändert hat](docs/images/main-files-light.png) | ![Link, Passwort, gültig bis, Hochladen erlauben, Aufrufe](docs/images/dialog-share-light.png) |
+
+| Versionen | Freigeben: Personen |
+|---|---|
+| ![Jede Fassung mit Datum, Größe, Gerät, Person und Herkunft – öffnen, speichern, wiederherstellen](docs/images/dialog-versions-light.png) | ![Mit Bert als Bearbeiter und Carla als Leserin geteilt](docs/images/dialog-share-people-dark.png) |
 
 | Aktivität | Auswahl |
 |---|---|
@@ -110,10 +131,12 @@ herunterladen“) und Auswahl.
 - Der Mac-Build aus der CI ist nicht signiert und gleicht `~/MatDrive` mit jeder Datei ab; nur die signierte Fassung nutzt den File Provider.
 - Beim **Abmelden** (und Deinstallieren) unter Windows wird der Cloud-Ordner wieder ein normaler Ordner: heruntergeladene Dateien bleiben,
   Dateien, die nur online waren, verschwinden aus ihm (sie bleiben auf dem Server).
-- Im Explorer gibt es noch keine Einträge „Link kopieren“ / „Im Browser öffnen“.
+- Die Einträge im Kontextmenü gibt es nur „im Explorer / Finder“. Unter Windows 11 stehen sie unter „Weitere Optionen anzeigen“: ins neue, kurze Menü
+  kommen nur Programme mit einer Paket-Identität (MSIX) – MatDrive wird ohne installiert. Im Finder bietet „Versionen …“ auch Ordner an; MatDrive sagt
+  dann, dass nur Dateien Versionen haben.
+- Als **normaler Ordner** auf dem Mac gibt es keine Einträge im Finder (dafür bräuchte es eine eigene Finder-Sync-Erweiterung) – dort geht alles über
+  „Dateien“ in der App.
 - Ein Konto zur Zeit; geteilte Laufwerke (Shared Drives) noch nicht, nur „Meine Ablage“.
-- „Nur in der App“: die Seite „Dateien“ (Ordner des Servers durchsehen, öffnen, hochladen, teilen, Versionen) kommt als Nächstes – bis dahin
-  zeigt die App den Zustand, Aktivität und den Zwischenspeicher.
 - Eine Umbenennung nur der Groß-/Kleinschreibung auf diesem Computer wird unter Windows und macOS nicht erkannt.
 
 ## Entwickeln

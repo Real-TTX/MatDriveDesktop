@@ -6,7 +6,7 @@ Built with Xcode on the Mac (`mac-mini`); the project is generated from `project
 
 | Path | What |
 | --- | --- |
-| `FileProvider/` | `MatDriveFileProvider.appex` – an `NSFileProviderReplicatedExtension` (sandboxed, network client, app group) that speaks `/api/v1/drive` itself |
+| `FileProvider/` | `MatDriveFileProvider.appex` – an `NSFileProviderReplicatedExtension` (sandboxed, network client, app group) that speaks `/api/v1/drive` itself; `FinderActions.swift` = MatDrive's entries in Finder's context menu |
 | `fpctl/` | `matdrive-fpctl` – the command-line helper the .NET app calls (domains, signal, folder URL, account file) |
 | `Shared/` | the app group and `account.json` (used by both) |
 | `HostApp/` | a minimal `MatDrive.app` that only embeds the two for tests; the release embeds them into the .NET app instead |
@@ -31,6 +31,24 @@ Built with Xcode on the Mac (`mac-mini`); the project is generated from `project
   5xx/429/network → `.serverUnreachable` (the system tries again).
 - Ignored names (never uploaded): `.DS_Store`, `Thumbs.db`, `desktop.ini`, `~$*`, `.~lock.*`, `*.tmp`, `*.matdrive-part`.
 - Logs: `log stream --predicate 'subsystem == "info.schmoldt.matdrive.desktop.fileprovider"'`.
+
+## Actions (Finder's context menu)
+
+Right-click on an item of the domain › **Freigeben …**, **Link kopieren**, **Versionen …**, **Im Browser öffnen** (`NSExtensionFileProviderActions` in
+`project.yml` → `FileProvider/Info.plist`; identifiers `info.schmoldt.matdrive.desktop.action.<share|copy-link|versions|open-web>`; the activation rule
+allows exactly one item that is not the top of the domain – Finder's predicate keys of the content type are not documented, so "Versionen …" is offered for
+folders too and the app answers that only files have versions). The work belongs to the .NET app (its dialogs, the clipboard, the browser), and a sandboxed
+extension cannot be sure to reach it, so `performAction(identifier:onItemsWithIdentifiers:completionHandler:)` (`FinderActions.swift`) does two things:
+
+1. writes `requests/<request id>.json` into the app group container (`{ "id", "action", "itemId", "createdAt" }`, atomically) – the running app looks there
+   every second while it is in File Provider mode (`Business/FinderRequests`), handles and removes it; requests older than 5 minutes are dropped;
+2. opens `matdrive://<action>?id=<item id>&request=<request id>` with `NSWorkspace` – the .NET app registers the scheme (`CFBundleURLTypes` from
+   `scripts/package-macos.sh`, added by `scripts/release-macos.sh` when a bundle lacks it) and gets it through Avalonia's URL activation
+   (`IActivatableLifetime` / `ProtocolActivatedEventArgs`); this also starts MatDrive when it is not running.
+
+Whichever arrives first is handled, the other is recognised by the request id and ignored. When the sandbox refuses the address the file still works
+(MatDrive must be running then); when there is no container the address alone is used. The unit test `testFinderActionsWriteARequestAndOpenTheAddress`
+checks the request file and the address; the menu itself in Finder needs the signed app (docs/MACOS-CHECKS.md).
 
 ## The contract with the .NET app
 

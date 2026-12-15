@@ -159,3 +159,28 @@ public sealed record MassDeletePrompt(int Local, int Remote, IReadOnlyList<strin
 {
     public int Total => Local + Remote;
 }
+
+/// <summary>Where an item of the server is on this computer (the folder modes; "Nur in der App": always <see cref="NotHere"/>).</summary>
+public enum LocalPresence
+{
+    /// <summary>No synced folder ("Nur in der App", macOS' File Provider, not signed in) – the page shows no column.</summary>
+    NotHere,
+
+    /// <summary>On this computer (the bytes are here).</summary>
+    Here,
+
+    /// <summary>Windows' files on demand: a placeholder, the bytes come when it is opened.</summary>
+    OnlineOnly,
+
+    /// <summary>In a folder that is not selected (Auswahl): only on the server.</summary>
+    NotSelected,
+
+    /// <summary>Not synced yet (new on the server, or the engine has not come to it).</summary>
+    Pending,
+}
+
+/// <summary>An item's place on this computer: <see cref="Presence"/> and its full path when it has one.</summary>
+public sealed record LocalState(LocalPresence Presence, string? FullPath = null);
+
+/// <summary>An item of the synced folder found by its path (the Explorer's context menu).</summary>
+public sealed record LocalItem(long Id, string Name, bool IsFolder, string FullPath);

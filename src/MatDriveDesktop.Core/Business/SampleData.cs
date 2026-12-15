@@ -9,6 +9,9 @@ public sealed record SampleView(SyncStatus Status, IReadOnlyList<ActivityEntry> 
 {
     /// <summary>The sizes of the folders (what the engine's mirror would know).</summary>
     public FolderSizes? Sizes { get; init; }
+
+    /// <summary>Anna's drive behind the "Dateien" page, "Freigeben" and "Versionen" (<see cref="SampleDrive"/>; null: the account's server).</summary>
+    public HttpMessageHandler? Drive { get; init; }
 }
 
 /// <summary>
@@ -20,6 +23,12 @@ public static class SampleData
     public const string Server = "https://matcloud.info";
 
     public const string UserName = "anna@example.com";
+
+    /// <summary>The name of Anna's computer.</summary>
+    public const string DeviceName = "ANNA-PC";
+
+    /// <summary>Anna's drive (one for every view: it keeps nothing).</summary>
+    public static SampleDrive Drive { get; } = new();
 
     /// <summary>
     /// Signs the sample account in (settings only: no secret, no engine) with the folder <paramref name="folder"/>; <paramref name="setupCompleted"/> false = right
@@ -80,7 +89,7 @@ public static class SampleData
                 "Auf dem Server inzwischen geändert – deine Fassung heißt „Notizen (Konflikt von ANNA-PC 2026-11-30 1413).docx“"),
             new(now.AddHours(-1), ActivityKind.Uploaded, "Grundriss EG.pdf", "Hochgeladen"),
         ];
-        return new SampleView(status, activity, Folders) { Sizes = Sizes() };
+        return new SampleView(status, activity, Folders) { Sizes = Sizes(), Drive = Drive };
     }
 
     public static SampleView View(bool syncing = true, MassDeletePrompt? massDelete = null, bool setupRequired = false)
@@ -119,6 +128,6 @@ public static class SampleData
             new(now.AddMinutes(-41), ActivityKind.DeletedThere, "Fotos/Unscharf.jpg", "Auf dem Server entfernt – hier im Papierkorb."),
             new(now.AddHours(-2), ActivityKind.Created, "Rechnungen/2026/Internet November.pdf", "Hochgeladen (64 KB)"),
         ];
-        return new SampleView(status with { ErrorCount = massDelete is null ? 1 : 0 }, activity, Folders) { Sizes = Sizes() };
+        return new SampleView(status with { ErrorCount = massDelete is null ? 1 : 0 }, activity, Folders) { Sizes = Sizes(), Drive = Drive };
     }
 }

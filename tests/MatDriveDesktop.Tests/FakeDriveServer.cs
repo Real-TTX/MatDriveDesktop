@@ -273,7 +273,9 @@ internal sealed class FakeDriveServer : HttpMessageHandler
             case ("GET", ["items"]):
                 return Listing(Long(query["parentId"]), int.Parse(query["offset"] ?? "0", CultureInfo.InvariantCulture), int.Parse(query["limit"] ?? "200", CultureInfo.InvariantCulture));
             case ("GET", ["items", var id]):
-                return Live(long.Parse(id, CultureInfo.InvariantCulture)) is { } item ? Json(ToItem(item) with { Ancestors = SendsAncestors ? AncestorsOf(item) : null }) : NotFound();
+                return _nodes.TryGetValue(long.Parse(id, CultureInfo.InvariantCulture), out var item) && (IsLive(item) || item.Trashed)
+                    ? Json(ToItem(item) with { Ancestors = SendsAncestors ? AncestorsOf(item) : null, WebUrl = SendsWebUrl ? WebUrlOf(item) : null })
+                    : NotFound();
             case ("GET", ["items", var id, "content"]):
                 return Content(long.Parse(id, CultureInfo.InvariantCulture), request);
             case ("PUT", ["items", var id, "content"]):
@@ -284,6 +286,40 @@ internal sealed class FakeDriveServer : HttpMessageHandler
                 return MoveItem(long.Parse(id, CultureInfo.InvariantCulture), Read<DriveMoveRequest>(body).ParentId);
             case ("POST", ["items", var id, "trash"]):
                 return TrashItem(long.Parse(id, CultureInfo.InvariantCulture));
+            case ("POST", ["items", var id, "restore"]):
+                return RestoreItem(long.Parse(id, CultureInfo.InvariantCulture));
+            case ("DELETE", ["items", var id]):
+                return DeleteItem(long.Parse(id, CultureInfo.InvariantCulture));
+            case ("POST" or "DELETE", ["items", var id, "star"]):
+                return StarItem(long.Parse(id, CultureInfo.InvariantCulture), method == "POST");
+            case ("GET", ["items", var id, "versions"]):
+                return VersionList(long.Parse(id, CultureInfo.InvariantCulture));
+            case ("GET", ["items", var id, "versions", var version, "content"]):
+                return VersionContent(long.Parse(id, CultureInfo.InvariantCulture), long.Parse(version, CultureInfo.InvariantCulture));
+            case ("POST", ["items", var id, "versions", var version, "restore"]):
+                return RestoreVersion(long.Parse(id, CultureInfo.InvariantCulture), long.Parse(version, CultureInfo.InvariantCulture));
+            case ("GET", ["items", var id, "shares"]):
+                return SharesOf(long.Parse(id, CultureInfo.InvariantCulture));
+            case ("POST", ["items", var id, "links"]):
+                return SaveLink(long.Parse(id, CultureInfo.InvariantCulture), null, Read<DriveLinkRequest>(body));
+            case ("PUT", ["items", var id, "links", var link]):
+                return SaveLink(long.Parse(id, CultureInfo.InvariantCulture), long.Parse(link, CultureInfo.InvariantCulture), Read<DriveLinkRequest>(body));
+            case ("DELETE", ["items", var id, "links", var link]):
+                return DeleteLink(long.Parse(id, CultureInfo.InvariantCulture), long.Parse(link, CultureInfo.InvariantCulture));
+            case ("POST", ["items", var id, "people"]):
+                return SharePerson(long.Parse(id, CultureInfo.InvariantCulture), Read<DriveShareRequest>(body));
+            case ("PUT", ["items", var id, "people", var share]):
+                return ChangePerson(long.Parse(id, CultureInfo.InvariantCulture), long.Parse(share, CultureInfo.InvariantCulture), Read<DriveShareRoleRequest>(body).Role);
+            case ("DELETE", ["items", var id, "people", var share]):
+                return RemovePerson(long.Parse(id, CultureInfo.InvariantCulture), long.Parse(share, CultureInfo.InvariantCulture));
+            case ("GET", ["search"]):
+                return Page(_nodes.Values.Where(n => IsLive(n) && n.Name.Contains(query["q"] ?? "\u0000", StringComparison.CurrentCultureIgnoreCase)));
+            case ("GET", ["recent"]):
+                return Page(_nodes.Values.Where(n => IsLive(n) && !n.IsFolder).OrderByDescending(n => n.Modified).Take(int.Parse(query["limit"] ?? "50", CultureInfo.InvariantCulture)));
+            case ("GET", ["starred"]):
+                return Page(_nodes.Values.Where(n => IsLive(n) && n.Starred));
+            case ("GET", ["trash"]):
+                return Page(_nodes.Values.Where(n => n.Trashed).OrderByDescending(n => n.TrashedAt));
             case ("POST", ["files"]):
                 return CreateFile(Long(query["parentId"]), query["name"] ?? "", query["onConflict"] == "Rename", body);
             case ("POST", ["folders"]):
@@ -503,8 +539,278 @@ internal sealed class FakeDriveServer : HttpMessageHandler
         }
 
         node.Trashed = true;
+        node.TrashedAt = DateTimeOffset.UtcNow;
         Touch(node);
         return Json(ToItem(node));
+    }
+
+    // ---- trash, star (the "Dateien" page) ----
+
+    private HttpResponseMessage RestoreItem(long id)
+    {
+        if (!_nodes.TryGetValue(id, out var node) || !node.Trashed)
+        {
+            return NotFound();
+        }
+
+        if (node.ParentId is { } parent && Live(parent) is null)
+        {
+            node.ParentId = null; // its folder is gone: back to the top
+        }
+
+        node.Trashed = false;
+        node.TrashedAt = null;
+        if (Sibling(node.ParentId, node.Name) is { } taken && taken.Id != id)
+        {
+            node.Name = FreeName(node.ParentId, node.Name);
+        }
+
+        Touch(node);
+        return Json(ToItem(node));
+    }
+
+    private HttpResponseMessage DeleteItem(long id)
+    {
+        if (!_nodes.TryGetValue(id, out var node))
+        {
+            return NotFound();
+        }
+
+        if (!node.Trashed)
+        {
+            return Error(HttpStatusCode.Conflict, "Nur was im Papierkorb liegt, lässt sich endgültig löschen.");
+        }
+
+        foreach (var below in _nodes.Values.Where(n => IsBelow(n, id)).Select(n => n.Id).ToList())
+        {
+            _nodes.Remove(below);
+        }
+
+        _nodes.Remove(id);
+        Deleted.Add(id);
+        return new HttpResponseMessage(HttpStatusCode.NoContent);
+    }
+
+    private bool IsBelow(Node node, long folderId)
+    {
+        for (var parent = node.ParentId; parent is { } p && _nodes.TryGetValue(p, out var above); parent = above.ParentId)
+        {
+            if (p == folderId)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private HttpResponseMessage StarItem(long id, bool starred)
+    {
+        if (Live(id) is not { } node)
+        {
+            return NotFound();
+        }
+
+        node.Starred = starred;
+        return new HttpResponseMessage(HttpStatusCode.NoContent);
+    }
+
+    private HttpResponseMessage Page(IEnumerable<Node> nodes)
+    {
+        var items = nodes.Select(ToItem).ToList();
+        return Json(new DriveItemPage(items, items.Count, 0, items.Count));
+    }
+
+    // ---- versions ----
+
+    private HttpResponseMessage VersionList(long id)
+    {
+        if (!_nodes.TryGetValue(id, out var node) || node.IsFolder || !IsLive(node) && !node.Trashed)
+        {
+            return NotFound();
+        }
+
+        var versions = node.History.AsEnumerable().Reverse()
+            .Select(v => new DriveVersion(v.Id, v.Number, v.Bytes.Length, v.ETag, v.Sha256, v.At, v.Source, v.Source == "Web" ? null : "matdrive", v.ETag == node.ETag, v.At, v.Origin, v.CreatedBy))
+            .ToList();
+        return Json(new DriveVersionList(id, versions));
+    }
+
+    private HttpResponseMessage VersionContent(long id, long versionId)
+    {
+        if (Live(id) is not { IsFolder: false } node || node.History.FirstOrDefault(v => v.Id == versionId) is not { } version)
+        {
+            return NotFound(); // also a version of a file in the trash
+        }
+
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(version.Bytes) };
+        response.Headers.ETag = new EntityTagHeaderValue(version.ETag);
+        return response;
+    }
+
+    private HttpResponseMessage RestoreVersion(long id, long versionId)
+    {
+        if (Live(id) is not { IsFolder: false } node || node.History.FirstOrDefault(v => v.Id == versionId) is not { } version)
+        {
+            return NotFound();
+        }
+
+        if (version.ETag != node.ETag)
+        {
+            SetContent(node, version.Bytes, "ANNA-PC", null, "restore");
+        }
+
+        return Json(ToItem(node));
+    }
+
+    // ---- sharing ----
+
+    /// <summary>The accounts the server knows besides the signed-in one (address → name): sharing finds people by the exact address.</summary>
+    public Dictionary<string, string> KnownPeople { get; } = new(StringComparer.OrdinalIgnoreCase) { ["bert@example.com"] = "Bert", ["carla@example.com"] = "Carla" };
+
+    /// <summary>GET /items/{id} answers webUrl (an older server does not).</summary>
+    public bool SendsWebUrl { get; set; } = true;
+
+    /// <summary>The passwords of the links (the API never sends them back).</summary>
+    public Dictionary<long, string?> LinkPasswords { get; } = [];
+
+    /// <summary>Ids deleted for good.</summary>
+    public List<long> Deleted { get; } = [];
+
+    private long _nextShare = 1;
+
+    public IReadOnlyList<DriveLink> LinksOf(long id)
+    {
+        lock (_gate)
+        {
+            return _nodes[id].Links.ToList();
+        }
+    }
+
+    public IReadOnlyList<DriveSharePerson> PeopleOf(long id)
+    {
+        lock (_gate)
+        {
+            return _nodes[id].People.ToList();
+        }
+    }
+
+    public bool IsStarred(long id)
+    {
+        lock (_gate)
+        {
+            return _nodes[id].Starred;
+        }
+    }
+
+    public static string WebUrlOf(long id, bool folder) => $"{Url}/drive/{(folder ? "folder" : "item")}/{id}";
+
+    private static string WebUrlOf(Node node) => WebUrlOf(node.Id, node.IsFolder);
+
+    private HttpResponseMessage SharesOf(long id) =>
+        Live(id) is { } node ? Json(new DriveShares(WebUrlOf(node), node.Links.AsEnumerable().Reverse().ToList(), node.People.OrderBy(p => p.Name).ToList(), true)) : NotFound();
+
+    private HttpResponseMessage SaveLink(long id, long? linkId, DriveLinkRequest request)
+    {
+        if (Live(id) is not { } node)
+        {
+            return NotFound();
+        }
+
+        var existing = linkId is { } lid ? node.Links.FirstOrDefault(l => l.Id == lid) : null;
+        if (linkId is not null && existing is null)
+        {
+            return NotFound();
+        }
+
+        if (request.AllowUpload && !node.IsFolder)
+        {
+            return Error(HttpStatusCode.BadRequest, "Hochladen geht nur bei Ordnern.", "allowUpload");
+        }
+
+        if (request.ExpiresAt is { } expires && expires < DateTimeOffset.UtcNow)
+        {
+            return Error(HttpStatusCode.BadRequest, "Das Ablaufdatum liegt in der Vergangenheit.", "expiresAt");
+        }
+
+        if (request.Password is { Length: < 6 })
+        {
+            return Error(HttpStatusCode.BadRequest, "Das Passwort ist zu kurz.", "password");
+        }
+
+        var linkKey = existing?.Id ?? _nextShare++;
+        var password = request.Password ?? (request.RemovePassword ? null : LinkPasswords.GetValueOrDefault(linkKey));
+        LinkPasswords[linkKey] = password;
+        var link = new DriveLink(linkKey, existing?.Url ?? $"{Url}/s/{Guid.NewGuid():N}", password is not null, request.ExpiresAt, request.AllowUpload, request.AllowDownload, request.Note,
+            existing?.Visits ?? 0, existing?.Downloads ?? 0, existing?.CreatedAt ?? DateTimeOffset.UtcNow);
+        if (existing is null)
+        {
+            node.Links.Add(link);
+            return Json(link, HttpStatusCode.Created);
+        }
+
+        node.Links[node.Links.IndexOf(existing)] = link;
+        return Json(link);
+    }
+
+    private HttpResponseMessage DeleteLink(long id, long linkId)
+    {
+        if (Live(id) is not { } node || node.Links.RemoveAll(l => l.Id == linkId) == 0)
+        {
+            return NotFound();
+        }
+
+        return new HttpResponseMessage(HttpStatusCode.NoContent);
+    }
+
+    private HttpResponseMessage SharePerson(long id, DriveShareRequest request)
+    {
+        if (Live(id) is not { } node)
+        {
+            return NotFound();
+        }
+
+        var email = request.Email.Trim();
+        if (email.Length == 0 || string.Equals(email, Email, StringComparison.OrdinalIgnoreCase))
+        {
+            return Error(HttpStatusCode.BadRequest, email.Length == 0 ? "Bitte eine Adresse angeben." : "Mit dir selbst kannst du nicht teilen.", "email");
+        }
+
+        if (!KnownPeople.TryGetValue(email, out var name))
+        {
+            return Error(HttpStatusCode.NotFound, $"Niemand hat ein Konto mit „{email}“.", "email");
+        }
+
+        if (node.People.Any(p => string.Equals(p.Email, email, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Error(HttpStatusCode.Conflict, $"Mit {name} ist das schon geteilt.");
+        }
+
+        var person = new DriveSharePerson(_nextShare++, email.ToLowerInvariant(), name, request.Role, DateTimeOffset.UtcNow);
+        node.People.Add(person);
+        return Json(person, HttpStatusCode.Created);
+    }
+
+    private HttpResponseMessage ChangePerson(long id, long shareId, DriveShareRole role)
+    {
+        if (Live(id) is not { } node || node.People.FirstOrDefault(p => p.Id == shareId) is not { } person)
+        {
+            return NotFound();
+        }
+
+        var changed = person with { Role = role };
+        node.People[node.People.IndexOf(person)] = changed;
+        return Json(changed);
+    }
+
+    private HttpResponseMessage RemovePerson(long id, long shareId)
+    {
+        if (Live(id) is not { } node || node.People.RemoveAll(p => p.Id == shareId) == 0)
+        {
+            return NotFound();
+        }
+
+        return new HttpResponseMessage(HttpStatusCode.NoContent);
     }
 
     // ---- uploads in pieces ----
@@ -629,7 +935,19 @@ internal sealed class FakeDriveServer : HttpMessageHandler
         public bool Trashed { get; set; }
 
         public long Change { get; set; }
+
+        public bool Starred { get; set; }
+
+        public DateTimeOffset? TrashedAt { get; set; }
+
+        public List<StoredVersion> History { get; } = [];
+
+        public List<DriveLink> Links { get; } = [];
+
+        public List<DriveSharePerson> People { get; } = [];
     }
+
+    private sealed record StoredVersion(long Id, int Number, byte[] Bytes, string ETag, string Sha256, DateTimeOffset At, string Source, string Origin, string CreatedBy);
 
     private sealed record Upload(Guid Id, DriveUploadRequest Request)
     {
@@ -644,7 +962,7 @@ internal sealed class FakeDriveServer : HttpMessageHandler
         return node;
     }
 
-    private void SetContent(Node node, byte[] bytes, string by, DateTimeOffset? modified)
+    private void SetContent(Node node, byte[] bytes, string by, DateTimeOffset? modified, string? origin = null)
     {
         node.Content = bytes;
         node.ETag = $"\"{_nextVersion++}\"";
@@ -652,6 +970,8 @@ internal sealed class FakeDriveServer : HttpMessageHandler
         node.Version++;
         node.Modified = modified ?? DateTimeOffset.UtcNow;
         node.ModifiedBy = by;
+        var id = long.Parse(node.ETag.Trim('"'), CultureInfo.InvariantCulture);
+        node.History.Add(new StoredVersion(id, node.Version, bytes, node.ETag, node.Sha256, node.Modified, by, origin ?? (by == "Web" ? "upload" : "app"), by == "Web" ? "Bert" : "Anna"));
         Touch(node);
     }
 
@@ -677,6 +997,9 @@ internal sealed class FakeDriveServer : HttpMessageHandler
         ModifiedAt = node.Modified,
         ModifiedBy = node.ModifiedBy,
         IsTrashed = node.Trashed,
+        TrashedAt = node.TrashedAt,
+        IsStarred = node.Starred,
+        Location = "/" + string.Join('/', AncestorsOf(node).Select(c => c.Name)),
     };
 
     private List<DriveCrumb> AncestorsOf(Node node)

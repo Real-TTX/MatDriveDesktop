@@ -91,7 +91,7 @@ public sealed class UiTests
         foreach (var theme in new[] { Avalonia.Styling.ThemeVariant.Light, Avalonia.Styling.ThemeVariant.Dark })
         {
             Application.Current!.RequestedThemeVariant = theme;
-            foreach (var (key, page) in new (PhysicalKey, Type)[] { (PhysicalKey.Digit1, typeof(OverviewPage)), (PhysicalKey.Digit2, typeof(ActivityPage)), (PhysicalKey.Digit3, typeof(SelectionPage)) })
+            foreach (var (key, page) in new (PhysicalKey, Type)[] { (PhysicalKey.Digit1, typeof(OverviewPage)), (PhysicalKey.Digit2, typeof(FilesPage)), (PhysicalKey.Digit3, typeof(ActivityPage)), (PhysicalKey.Digit4, typeof(SelectionPage)) })
             {
                 window.KeyPressQwerty(key, CommandModifier);
                 Settle(window);

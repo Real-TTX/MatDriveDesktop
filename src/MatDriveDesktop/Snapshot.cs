@@ -47,9 +47,10 @@ internal static class Snapshot
     private static readonly string[] ThemedPictures =
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
-        "main-overview", "main-activity", "main-selection", "main-account", "main-folder", "main-settings", "main-about", "main-folded",
+        "main-overview", "main-files", "main-activity", "main-selection", "main-account", "main-folder", "main-settings", "main-about", "main-folded",
         "main-massdelete", "main-apponly", "main-apponly-settings", "main-signin", "main-signin-code", "main-setuprequired", "toast",
         "wizard-integration", "wizard-folder", "wizard-selection", "wizard-files", "wizard-summary", "wizard-summary-apponly",
+        "dialog-share", "dialog-share-people", "dialog-versions",
     ];
 
     /// <summary>Every file a snapshot writes (the tray icons are the same in both themes).</summary>
@@ -128,6 +129,7 @@ internal static class Snapshot
                 RenderMainWindow(folder, theme, report);
                 RenderSyncSetup(folder, theme, report);
                 RenderToast(folder, theme, report);
+                RenderFileDialogs(folder, theme, report);
             }
 
             RenderTrayIcons(folder, report);
@@ -206,6 +208,7 @@ internal static class Snapshot
         foreach (var (name, show) in new (string, Action)[]
                  {
                      ("overview", window.ShowOverview),
+                     ("files", window.ShowFiles),
                      ("activity", window.ShowActivity),
                      ("selection", window.ShowSelection),
                  })
@@ -216,6 +219,13 @@ internal static class Snapshot
                 // the tree with Fotos open: its archive is not on this computer, so Fotos is ticked partly
                 Wait(window.SelectionPage.Tree.Loading);
                 Wait(window.SelectionPage.Tree.ExpandAsync(3));
+            }
+
+            if (name == "files")
+            {
+                // the top of Anna's drive: the photo archive not on this computer, the CV only online, the household book chosen
+                Wait(window.FilesPage.Loading);
+                window.FilesPage.SelectByName("Haushaltsbuch 2026.xlsx");
             }
 
             Settle(window, waitLonger: true);
@@ -364,6 +374,31 @@ internal static class Snapshot
             SampleData.SignIn(SyncFolder);
             SyncService.SampleForSnapshots = SampleData.View();
         }
+    }
+
+    /// <summary>"Freigeben" of the folder "Umbau 2026" (a link with password, until the end of the year, upload; two people) and the versions of "Angebot Küche.pdf".</summary>
+    private static void RenderFileDialogs(string folder, string theme, SnapshotReport report)
+    {
+        var items = SampleDrive.Items();
+        var share = new Dialogs.ShareDialog(items.First(i => i.Id == SampleDrive.SharedFolderId));
+        share.Show();
+        Wait(share.Loading);
+        Settle(share, waitLonger: true);
+        Save(share, folder, $"dialog-share-{theme}.png", report);
+        share.Tabs.SelectedItem = share.PeopleTab;
+        Settle(share, waitLonger: true);
+        Save(share, folder, $"dialog-share-people-{theme}.png", report);
+        share.Close();
+        Settle(share);
+
+        var versions = new Dialogs.VersionsDialog(items.First(i => i.Id == SampleDrive.OfferId));
+        versions.Show();
+        Wait(versions.Loading);
+        versions.Table.SelectedItem = versions.Versions[1];
+        Settle(versions, waitLonger: true);
+        Save(versions, folder, $"dialog-versions-{theme}.png", report);
+        versions.Close();
+        Settle(versions);
     }
 
     private static void RenderToast(string folder, string theme, SnapshotReport report)

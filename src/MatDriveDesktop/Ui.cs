@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using MatDriveDesktop.Core.Infrastructure;
@@ -144,12 +145,63 @@ internal static class Ui
         : duration.TotalMinutes < 60 ? $"{(int)duration.TotalMinutes} Min. {duration.Seconds} s" : $"{(int)duration.TotalHours} Std. {duration.Minutes} Min.";
 
     /// <summary>Copies a text to the clipboard of the window of <paramref name="control"/>.</summary>
-    public static async Task CopyTextAsync(Control control, string text)
+    public static async Task CopyTextAsync(Control? control, string text)
     {
-        if (TopLevel.GetTopLevel(control)?.Clipboard is { } clipboard)
+        CopiedForTests = text;
+        if (control is not null && TopLevel.GetTopLevel(control)?.Clipboard is { } clipboard)
         {
             await clipboard.SetTextAsync(text);
         }
+    }
+
+    /// <summary>The text copied last (tests read it: the clipboard of the headless platform keeps nothing).</summary>
+    internal static string? CopiedForTests { get; set; }
+
+    /// <summary>Tests: the files "Hochladen" would pick (null: the system's picker).</summary>
+    internal static Func<IReadOnlyList<string>>? PickFilesForTests { get; set; }
+
+    /// <summary>Tests: where "Herunterladen …" / "Speichern unter …" would save (the suggested name in, the path out; null: the system's picker).</summary>
+    internal static Func<string, string?>? PickSaveFileForTests { get; set; }
+
+    /// <summary>The system's picker of files to open (several); the full paths, empty when cancelled.</summary>
+    public static async Task<IReadOnlyList<string>> PickFilesAsync(Control control, string title)
+    {
+        if (PickFilesForTests is { } pick)
+        {
+            return pick();
+        }
+
+        if (TopLevel.GetTopLevel(control)?.StorageProvider is not { } storage)
+        {
+            return [];
+        }
+
+        var files = await storage.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions { Title = title, AllowMultiple = true });
+        return files.Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
+    }
+
+    /// <summary>The system's picker of a file to save, with a suggested name; the full path, or null when cancelled.</summary>
+    public static async Task<string?> PickSaveFileAsync(Control control, string title, string suggestedName)
+    {
+        if (PickSaveFileForTests is { } pick)
+        {
+            return pick(suggestedName);
+        }
+
+        if (TopLevel.GetTopLevel(control)?.StorageProvider is not { } storage)
+        {
+            return null;
+        }
+
+        var extension = Path.GetExtension(suggestedName).TrimStart('.');
+        var file = await storage.SaveFilePickerAsync(new Avalonia.Platform.Storage.FilePickerSaveOptions
+        {
+            Title = title,
+            SuggestedFileName = suggestedName,
+            DefaultExtension = extension.Length > 0 ? extension : null,
+            ShowOverwritePrompt = true,
+        });
+        return file?.TryGetLocalPath();
     }
 }
 

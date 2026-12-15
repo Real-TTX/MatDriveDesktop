@@ -66,6 +66,83 @@ public sealed class StateDb : IDisposable
         }
     }
 
+    /// <summary>The base entries of these ids (those that have one).</summary>
+    public Dictionary<long, BaseEntry> FindBase(IReadOnlyCollection<long> ids)
+    {
+        var result = new Dictionary<long, BaseEntry>();
+        if (ids.Count == 0)
+        {
+            return result;
+        }
+
+        if (ids.Count > 200)
+        {
+            var all = LoadBase();
+            foreach (var id in ids)
+            {
+                if (all.TryGetValue(id, out var entry))
+                {
+                    result[id] = entry;
+                }
+            }
+
+            return result;
+        }
+
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            var names = ids.Select((_, index) => $"$i{index}").ToList();
+            command.CommandText = $"SELECT Id, ParentId, Name, Kind, RemoteETag, RemoteSha256, RemoteModified, Size, LocalPath, LocalMtime, LocalSize, State FROM Item WHERE Id IN ({string.Join(',', names)})";
+            var index = 0;
+            foreach (var id in ids)
+            {
+                command.Parameters.AddWithValue(names[index++], id);
+            }
+
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                var entry = ReadBase(reader);
+                result[entry.Id] = entry;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>The base entry at a path (relative, '/'), compared as the file system of the folder does (case-insensitive on Windows and macOS).</summary>
+    public BaseEntry? FindBaseByPath(string path)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "SELECT Id, ParentId, Name, Kind, RemoteETag, RemoteSha256, RemoteModified, Size, LocalPath, LocalMtime, LocalSize, State FROM Item WHERE LocalPath = $path COLLATE NOCASE";
+            command.Parameters.AddWithValue("$path", path);
+            using var reader = command.ExecuteReader();
+            var candidates = new List<BaseEntry>();
+            while (reader.Read())
+            {
+                candidates.Add(ReadBase(reader));
+            }
+
+            var exact = candidates.FirstOrDefault(c => string.Equals(c.Path, path, StringComparison.Ordinal))
+                        ?? candidates.FirstOrDefault(c => SyncPath.Comparer.Equals(c.Path, path));
+            if (exact is not null)
+            {
+                return exact;
+            }
+        }
+
+        // NOCASE knows ASCII only: names with umlauts in another case
+        return LoadBase().Values.FirstOrDefault(entry => SyncPath.Comparer.Equals(entry.Path, path));
+    }
+
+    private static BaseEntry ReadBase(SqliteDataReader reader) =>
+        new(reader.GetInt64(0), reader.IsDBNull(1) ? null : reader.GetInt64(1), (EntryKind)reader.GetInt32(3), reader.GetString(2),
+            reader.GetString(8), reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5),
+            new DateTimeOffset(reader.GetInt64(6), TimeSpan.Zero), reader.GetInt64(7), reader.GetInt64(9), reader.GetInt64(10), (ItemState)reader.GetInt32(11));
+
     public void SaveBase(BaseEntry entry)
     {
         lock (_gate)

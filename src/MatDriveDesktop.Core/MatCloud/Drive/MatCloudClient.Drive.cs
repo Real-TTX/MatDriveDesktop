@@ -1,4 +1,4 @@
-// MatCloud.Contract 1.33.0 – a copy from MatCloud, do not edit here
+// MatCloud.Contract 1.34.0 – a copy from MatCloud, do not edit here
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -184,6 +184,31 @@ public sealed partial class MatCloudClient
 
     public Task<DriveItem> RestoreDriveVersionAsync(long id, long versionId, CancellationToken ct)
         => SendDriveAsync(HttpMethod.Post, DriveContract.VersionRestore(id, versionId), null, null, TransferTimeout, ct);
+
+    // ---- the Drive: sharing (contract 1.34.0; MatDrive's own devices only) ----
+
+    /// <summary>The address of an item in the browser, its links and the people it is shared with.</summary>
+    public Task<DriveShares> GetDriveSharesAsync(long id, CancellationToken ct) => SendAsync<DriveShares>(HttpMethod.Get, DriveContract.Shares(id), null, RequestTimeout, ct);
+
+    public Task<DriveLink> CreateDriveLinkAsync(long id, DriveLinkRequest request, CancellationToken ct)
+        => SendAsync<DriveLink>(HttpMethod.Post, DriveContract.Links(id), Body(request), RequestTimeout, ct);
+
+    /// <summary>The whole state of a link (a password left out stays).</summary>
+    public Task<DriveLink> ChangeDriveLinkAsync(long id, long linkId, DriveLinkRequest request, CancellationToken ct)
+        => SendAsync<DriveLink>(HttpMethod.Put, DriveContract.Link(id, linkId), Body(request), RequestTimeout, ct);
+
+    public Task DeleteDriveLinkAsync(long id, long linkId, CancellationToken ct)
+        => SendAsync<object>(HttpMethod.Delete, DriveContract.Link(id, linkId), null, RequestTimeout, ct, expectBody: false);
+
+    /// <summary>Shares an item with the account of this sign-in name; a <see cref="CloudException"/> with 404 when nobody has it.</summary>
+    public Task<DriveSharePerson> ShareDriveItemAsync(long id, string email, DriveShareRole role, CancellationToken ct)
+        => SendAsync<DriveSharePerson>(HttpMethod.Post, DriveContract.People(id), Body(new DriveShareRequest(email, role)), RequestTimeout, ct);
+
+    public Task<DriveSharePerson> ChangeDriveShareAsync(long id, long shareId, DriveShareRole role, CancellationToken ct)
+        => SendAsync<DriveSharePerson>(HttpMethod.Put, DriveContract.Person(id, shareId), Body(new DriveShareRoleRequest(role)), RequestTimeout, ct);
+
+    public Task RemoveDriveShareAsync(long id, long shareId, CancellationToken ct)
+        => SendAsync<object>(HttpMethod.Delete, DriveContract.Person(id, shareId), null, RequestTimeout, ct, expectBody: false);
 
     // ---- helpers ----
 

@@ -255,7 +255,8 @@ As built (14.12.2026, `Sync/PlaceholderReplica`, `Platform/Windows/CloudFiles`, 
   is on a network drive, or the registration/connection throws.
 - **Release** (`FilesOnDemand.Release`, at sign-out, a folder change and the setup's `--uninstall`): files only online are deleted, the rest reverted to plain
   files, then the sync root unregistered (WinRT and Cf) – the folder stays a normal folder with what was on this computer.
-- Not built (optional, skipped): the Explorer entries "Link kopieren" / "Im Browser öffnen" (they need a way from the shell into the running app or a per-item link).
+- The Explorer entries "Freigeben …", "Link kopieren", "Versionen …", "Im Browser öffnen": built 15.12.2026 as classic shell verbs (below, "Dateien, Freigeben,
+  Versionen").
 - Tests: `CloudFilesTests` – the rules everywhere; with `MATDRIVE_TEST_CFAPI=1` on Windows a real sync root in `%TEMP%` (WinRT and Cf registration; the
   engine against `FakeDriveServer`: placeholders only, hydration of a 3 MB file in pieces by another process, pin → download, unpin → freed, remote updates,
   an edit uploaded and in sync again, a new file/folder converted, removed there, deleted and renamed here; the app path: a fully synced folder converted,
@@ -346,9 +347,9 @@ was "Ordner"):
 
 | Choice | Windows | macOS |
 | --- | --- | --- |
-| **Im Explorer / Finder (empfohlen)** (default) | cloud sync root: files on demand or every file, navigation pane, status of each file, (later) the context menu | the File Provider when the signed app has it, else the plain folder `~/MatDrive` |
+| **Im Explorer / Finder (empfohlen)** (default) | cloud sync root: files on demand or every file, navigation pane, status of each file, the context menu "MatDrive" (Freigeben …, Link kopieren, Versionen …, Im Browser öffnen) | the File Provider when the signed app has it, else the plain folder `~/MatDrive` |
 | **Normaler Ordner** | full sync into a plain folder, no sync root registered | full sync of `~/MatDrive`, no File Provider domain even when the helper exists |
-| **Nur in der App** | no local sync folder, the engine does not run; files are opened, uploaded, shared in the app (the coming "Dateien" page) | the same |
+| **Nur in der App** | no local sync folder, the engine does not run; files are opened, uploaded, shared in the app (the "Dateien" page) | the same |
 
 Switching is safe for the person's files (`IntegrationService`, the confirm dialog says what happens before):
 
@@ -371,7 +372,7 @@ Switching is safe for the person's files (`IntegrationService`, the confirm dial
 
 ### Files in the app (`Business/AppFiles`, for the "Dateien" page)
 
-The page that browses the server (built next) uses `SyncService.Files` (there whenever an account is signed in and set up, in every mode):
+The page "Dateien" (built 15.12.2026, below) uses `SyncService.Files` (there whenever an account is signed in and set up, in every mode):
 
 - `ListAsync(folderId)` – every item of a folder, folders first. `OpenAsync(itemId)` / `OpenAsync(DriveItem)` → `OpenedFile(Path, ItemId, FromCache,
   IsOffline)`: the file is downloaded into the cache `<data>/cache/<account key>/<item id>/<name>` (through `<name>.<version>.matdrive-part`, resumed with a
@@ -384,6 +385,78 @@ The page that browses the server (built next) uses `SyncService.Files` (there wh
   after a clean-up goes up as a conflict copy.
 - The cache keeps at most 5 GB (Einbindung: 1 … 50 GB) – the files opened longest ago go first, never a changed one or one opened in the last minutes;
   "Leeren" removes every file in sync. Signing out empties it (changes not uploaded go into the system's trash).
+
+## Dateien, Freigeben, Versionen – in the app, the Explorer and Finder (owner, 15.12.2026; as built)
+
+The owner: "Kann man über das Kontextmenü oder die Anwendung freigeben? … alles über die App bedienen … Kann man alte Versionen anzeigen?" – Yes, all three,
+on the server side of "Sharing and versions" above (contract 1.34.0 copied; `Drive/DriveClient`: `SearchAsync`, `RecentAsync`, `StarredAsync`,
+`TrashListAsync`, `RestoreAsync`, `DeleteForeverAsync`, `SetStarAsync`, `GetSharesAsync`, `CreateLinkAsync`, `ChangeLinkAsync`, `DeleteLinkAsync`,
+`ShareWithAsync`, `ChangeShareAsync`, `RemoveShareAsync`, `GetVersionsAsync`, `DownloadVersionAsync`, `RestoreVersionAsync` – the same routes on both
+kinds of server). Every check is `Business/FilesService`'s; the UI only shows.
+
+### The page "Dateien" (`Pages/FilesPage`, every mode; the first page in "Nur in der App")
+
+- Navigation: Übersicht, **Dateien** (Strg/⌘+2), Aktivität, Auswahl. The list is My Drive on the server, folder by folder: the path above as links ("Meine
+  Ablage › Projekte › Umbau 2026"), folders first, name with an icon by type (and a star), **Hier** (folder modes only: "Auf diesem Computer", "Nur online" –
+  a placeholder –, "Nicht ausgewählt", "Noch nicht hier"; `SyncService.LocalStates` → `SyncEngine.LocalStates` from the base and the selection), Geändert,
+  Von (the device, "Browser"), Größe. The toolbar above: the search of the whole drive (`/search`, after a short pause or Enter), the view (**Meine Ablage**,
+  **Zuletzt** `/recent`, **Mit Stern** `/starred`, **Papierkorb** `/trash`), the sort, a refresh button (F5).
+- Below (MatDesign's order, positive to negative): **Öffnen** (a folder on the page; a file: in the folder modes the local file when it is here – a placeholder
+  comes when the program opens it –, else `AppFiles.OpenAsync` into the cache; then the system's program), **Hochladen** (the system's picker; also files and
+  whole folders **dropped onto the page**: `FilesService.UploadAsync`, a folder that is there takes the files, a taken file name gets a number, ignored names stay
+  away), **Neuer Ordner**, **Freigeben …**, **Link kopieren** (the first link, or a plain new one; "Link kopiert"), **Versionen …**, **Mehr** (Herunterladen …,
+  Umbenennen, Verschieben … – a folder picker of the server –, Stern / Stern entfernen, Im Ordner zeigen, Im Browser öffnen – `webUrl` of `GET /items/{id}`, an
+  older server: the top of the drive), **In den Papierkorb** (asked first). The Papierkorb view: **Wiederherstellen**, **Endgültig löschen** (asked first: no way
+  back). The right-click menu has the same entries. Keys: Enter opens, F2 renames, Entf → trash (in the trash: delete for good), Strg/⌘+C copies the link,
+  Rücktaste / Alt+↑ goes up, Strg/⌘+Umschalt+N makes a folder.
+- Names are checked here (`FilesService.CheckName`: empty, `NameRules`), 409 stands at the name. The list follows the feed (folder modes) and the cache's uploads
+  (`SyncService.ActivityAdded`, after 1.5 s) and every own action.
+
+### "Freigeben …" (`Dialogs/ShareDialog`, MatDesktop's dialog chrome)
+
+- **Link**: every link of the item (the address with a copy button; Mit/Ohne Passwort, gültig bis, Hochladen erlaubt (folders), Herunterladen / nur ansehen,
+  Aufrufe · Downloads, the note) with **Ändern** and **Löschen** (asked first: the address stops working at once). The form below: Passwort (at least 6;
+  empty = none; when changing: empty keeps it, "Passwort entfernen"), "Läuft ab" + a date (the link works until 23:59:59 local time of that day –
+  `FilesService.LinkRequest` sends it in UTC), "Hochladen erlauben" (folders only), "Herunterladen erlauben", Notiz (≤ 200). A new link is copied at once.
+- **Personen**: the address the server expects – MatCloud "E-Mail-Adresse oder Benutzername" (the exact sign-in name), a standalone MatDrive "E-Mail-Adresse"
+  (`FilesService.AddressLabel(ServerKind)`) – and the role **Leser** / **Bearbeiter**; the list with the role to change and "Nicht mehr teilen".
+- Errors stand at their field (`password`, `expiresAt`, `allowUpload`, `note`, `email` – also 404 "Niemand hat ein Konto mit …" and 409 shared already);
+  `canShare: false` → a warning and nothing to change; 404 of the shares → "Freigeben lassen sich nur eigene Dateien und Ordner, die nicht im Papierkorb liegen."
+
+### "Versionen …" (`Dialogs/VersionsDialog`)
+
+The versions, newest first: Nr. (the current one marked "Aktuell"), Gespeichert (`modifiedAt`, else `createdAt`), Größe, Gerät / Person (`source` – "Browser"
+for Web – · `createdBy`), Herkunft in words (`origin`: Im Browser hochgeladen, Aus einer App, Über WebDAV, Office im Browser, Texteditor im Browser,
+Wiederhergestellt, Kopiert; "· dauerhaft" for `keepForever`). **Öffnen** downloads the version into `<cache>/versions/<item id>/Name (Version 3).ext`, read
+only (the same version is not loaded twice), and opens it; **Speichern unter …**; **Wiederherstellen** (asked first; the server makes it a new version,
+`origin: restore` – the feed brings it to the folder like any change); **Aktualisieren**. Never cached.
+
+### The Explorer's context menu (Windows, "Im Explorer" only)
+
+- Classic shell verbs of the user, no COM: `HKCU\Software\Classes\*\shell\MatDrive` (files) and `…\Directory\shell\MatDrive` (folders) with `MUIVerb`
+  "MatDrive", `Icon` = MatDrive.exe, an empty `SubCommands` (the cascading menu reads the verb's own `shell` key) and
+  **`AppliesTo` = `System.ItemPathDisplay:~<"<folder>\"`** (AQS "begins with"; the quotes keep spaces; the trailing backslash keeps the folder itself and
+  "MatDrive alt" out). Sub-verbs `01-share` "Freigeben …", `02-copy-link` "Link kopieren", `03-versions` "Versionen …" (files only), then "Im Browser öffnen";
+  each `command` = `"<MatDrive.exe>" --share "%1"` (`--copy-link`, `--versions`, `--open-web`). `Platform/Windows/ShellMenu` (the values, `IClassesRegistry` –
+  tests: a dictionary), `Business/ShellIntegration` (when: `SyncService.Start` registers it for the engine's folder in Windows + Integrated, anything else
+  takes it away; also `AccountService.SignOutAsync`, `IntegrationService.ChangeAsync` away from Explorer, `InstallService.Uninstall`; a run with its own
+  `MATDRIVE_DATA_DIR` never touches the registry).
+- The command reaches the app: MatDrive.exe starts, `MatSingleInstance` hands the arguments to the running instance (`SecondStart` → `AppCommands.FromArguments`
+  → `App.HandleCommandAsync`); when MatDrive was not running, this start becomes the instance, stays in the tray and runs the command. The path becomes the item
+  through the engine's state database (`SyncService.ItemAt` → `SyncEngine.ItemAt` → `StateDb.FindBaseByPath`, case-insensitive). Freigeben / Versionen open
+  their dialog (in front of the window, or alone and on top when the window is in the tray), Link kopieren copies with a notification "Link kopiert", Im
+  Browser öffnen opens `webUrl`; a file not on the server yet, or no engine, is a notification.
+- **Windows 11** shows classic verbs under "Weitere Optionen anzeigen" (Shift+F10): the new menu takes `IExplorerCommand`s of a program with a package
+  identity (MSIX / sparse package) only – MatDrive is installed without one. Not verified in the real Explorer from the agent's shell (an MSIX-virtualized
+  process writes HKCU into a private hive): the values are tested against a fake registry (`FilesTests`), the real registry by the self test (a key of its
+  own), the AQS condition's behaviour by the documented syntax.
+
+### Finder (macOS, File Provider mode only)
+
+`NSExtensionFileProviderActions` of the extension + `FinderActions.swift` (macos/README.md "Actions"): a request file in the app group container **and**
+`matdrive://<action>?id=<item>&request=<id>` (the app's `CFBundleURLTypes`; Avalonia's URL activation → `AppCommands.FromUrl`). The app takes request files
+every second in File Provider mode (`Business/FinderRequests`, dropped after 5 minutes) and handles whichever of the two comes first once. The plain-folder
+mode on macOS has no Finder entries (a Finder Sync extension would be needed – not built).
 
 ## Releases and the launcher
 

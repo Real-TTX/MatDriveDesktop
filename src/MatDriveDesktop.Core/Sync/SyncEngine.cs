@@ -276,6 +276,50 @@ public sealed partial class SyncEngine : IAsyncDisposable
     public IReadOnlyCollection<RemoteNode> RemoteMirror() => _db.LoadRemote().Values;
 
     /// <summary>
+    /// Where these items of the server are in the folder ("Dateien"): on this computer (with the full path), only online (a placeholder of Windows' files on demand), in a
+    /// folder that is not selected, or not synced yet.
+    /// </summary>
+    public IReadOnlyDictionary<long, LocalState> LocalStates(IReadOnlyCollection<long> ids)
+    {
+        var result = new Dictionary<long, LocalState>();
+        var bases = _db.FindBase(ids);
+        HashSet<long>? excluded = null;
+        foreach (var id in ids)
+        {
+            if (bases.TryGetValue(id, out var entry))
+            {
+                var full = SyncPath.Full(Root, entry.Path);
+                var stat = entry.Kind == EntryKind.Folder ? null : _replica.Stat(entry.Path);
+                var presence = entry.Kind == EntryKind.Folder
+                    ? Directory.Exists(full) ? LocalPresence.Here : LocalPresence.Pending
+                    : stat is null ? LocalPresence.Pending : stat.IsPlaceholder ? LocalPresence.OnlineOnly : LocalPresence.Here;
+                result[id] = new LocalState(presence, full);
+                continue;
+            }
+
+            excluded ??= RemoteTree.Build(_db.LoadRemote(), _options.Selection(), null).ExcludedIds;
+            result[id] = new LocalState(excluded.Contains(id) ? LocalPresence.NotSelected : LocalPresence.Pending);
+        }
+
+        return result;
+    }
+
+    /// <summary>The item at <paramref name="fullPath"/> in the folder (the base of the sync), or null (outside the folder, the folder itself, not synced yet).</summary>
+    public LocalItem? ItemAt(string fullPath)
+    {
+        var root = Path.GetFullPath(Root);
+        var full = Path.GetFullPath(fullPath.Trim().Trim('"'));
+        var relative = Path.GetRelativePath(root, full);
+        if (relative == "." || relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+        {
+            return null;
+        }
+
+        var path = SyncPath.Normalize(relative.Replace(Path.DirectorySeparatorChar, '/').TrimEnd('/'));
+        return _db.FindBaseByPath(path) is { } entry ? new LocalItem(entry.Id, entry.Name, entry.Kind == EntryKind.Folder, SyncPath.Full(Root, entry.Path)) : null;
+    }
+
+    /// <summary>
     /// The files in the given folders (and below) that changed here or are new here and are not on the server yet. Deselecting such a folder keeps them on this
     /// computer (the pass removes only unchanged copies), but they are no longer synced: the Auswahl page asks first. Paths relative to the folder, '/'.
     /// </summary>

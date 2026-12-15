@@ -135,8 +135,38 @@ internal static class SelfTest
             return Task.FromResult("");
         });
 
+        await Check("commands of the Explorer and Finder (arguments, matdrive:// addresses)", () =>
+        {
+            Ensure(AppCommands.FromArguments([AppCommands.ShareArgument, @"C:\Users\Anna\MatDrive\Plan.pdf"]) is { Kind: AppCommandKind.Share, Path: @"C:\Users\Anna\MatDrive\Plan.pdf" }, "--share not read");
+            Ensure(AppCommands.FromUrl("matdrive://versions?id=12&request=a-1") is { Kind: AppCommandKind.Versions, ItemId: 12, RequestId: "a-1" }, "matdrive:// not read");
+            var json = JsonSerializer.Serialize(new DriveLinkRequest("geheim1", false, DateTimeOffset.UnixEpoch, true, false, "x"), DriveClient.Json);
+            Ensure(json.Contains("\"allowUpload\":true", StringComparison.Ordinal) && json.Contains("\"removePassword\":false", StringComparison.Ordinal), "link request not written");
+            var person = JsonSerializer.Deserialize<DriveSharePerson>("""{"id":9,"email":"bert@example.com","name":"Bert","role":"Editor","createdAt":"2026-12-15T09:13:00+00:00"}""", DriveClient.Json);
+            Ensure(person is { Role: DriveShareRole.Editor }, "role not read by name");
+            return Task.FromResult("");
+        });
+
         if (OperatingSystem.IsWindows())
         {
+            await Check("Explorer context menu (registry of the user, a key of the self test)", () =>
+            {
+                const string key = @"Software\MatDriveSelfTest";
+                try
+                {
+                    var registry = new Core.Platform.Windows.CurrentUserClasses(key + @"\Classes");
+                    Core.Platform.Windows.ShellMenu.Register(registry, @"C:\Users\Anna\MatDrive", App.ExecutablePath);
+                    Ensure(Core.Platform.Windows.ShellMenu.IsRegistered(registry, @"C:\Users\Anna\MatDrive", App.ExecutablePath), "the menu was not written");
+                    Core.Platform.Windows.ShellMenu.Unregister(registry);
+                    Ensure(registry.GetValue(Core.Platform.Windows.ShellMenu.VerbKey(folders: false), "MUIVerb") is null, "the menu did not go");
+                }
+                finally
+                {
+                    Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(key, throwOnMissingSubKey: false);
+                }
+
+                return Task.FromResult("");
+            });
+
             await Check("shortcut (COM)", () =>
             {
                 var link = Path.Combine(AppPaths.DataDirectory, "MatDrive.lnk");
@@ -173,6 +203,23 @@ internal static class SelfTest
                 await Settle();
                 await window.SelectionPage.Tree.Loading;
                 Ensure(window.SelectionPage.Tree.Rows.Count == SyncService.RemoteFolders().Count(f => f.ParentId is null), "folders not listed");
+                window.ShowFiles();
+                await window.FilesPage.Loading;
+                await Settle();
+                Ensure(window.FilesPage.Rows.Count > 0 && window.FilesPage.ShowsPresence, "the files of the sample drive not listed");
+                var items = SampleDrive.Items();
+                var share = new Dialogs.ShareDialog(items.First(i => i.Id == SampleDrive.SharedFolderId));
+                share.Show();
+                await share.Loading;
+                await Settle();
+                Ensure(share.LinkRows.Count == 1 && share.PersonRows.Count == 2, "the sharing not shown");
+                share.Close();
+                var versions = new Dialogs.VersionsDialog(items.First(i => i.Id == SampleDrive.OfferId));
+                versions.Show();
+                await versions.Loading;
+                await Settle();
+                Ensure(versions.Versions.Count == 4, "the versions not listed");
+                versions.Close();
                 window.ShowSettings(Pages.SettingsPage.AccountTab);
                 await Settle();
                 window.ShowAbout();

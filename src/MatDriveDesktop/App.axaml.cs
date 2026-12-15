@@ -5,6 +5,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using MatDesktop;
+using MatCloud.Contract.Drive;
 using MatDriveDesktop.Core.Business;
 using MatDriveDesktop.Core.Infrastructure;
 using MatDriveDesktop.Core.Models;
@@ -35,6 +36,7 @@ public partial class App : Application
     private MainWindow? _mainWindow;
     private bool _isExiting;
     private SyncState _lastState = SyncState.Starting;
+    private DispatcherTimer? _finderRequests;
 
     /// <summary>The program file; the autostart entry points to it.</summary>
     public static string ExecutablePath => Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "MatDrive");
@@ -155,7 +157,9 @@ public partial class App : Application
         // Tray-first: a start in the background stays in the tray – except the very first one (the window opens once for the sign-in) and after an update asked
         // for in the window. Without the tray a start in the background would leave nothing to see: then the window shows.
         var settings = SettingsService.Get();
-        var inBackground = args.Contains(TrayArgument) || args.Contains(AutostartService.StartupArgument);
+        // a command of the Explorer's context menu or Finder (MatDrive was not running) shows only its dialog, not the window
+        var command = AppCommands.FromArguments(args);
+        var inBackground = args.Contains(TrayArgument) || args.Contains(AutostartService.StartupArgument) || command is not null;
         var startHidden = inBackground && settings.WindowShownOnce && !UpdateService.TakeShowWindowAfterUpdate() && TrayBehavior.MinimizeToTray;
         if (!startHidden)
         {
@@ -176,15 +180,35 @@ public partial class App : Application
             SettingsService.Remember(current => current with { WindowShownOnce = true });
         }
 
+        if (command is not null)
+        {
+            Dispatcher.UIThread.Post(() => _ = HandleCommandAsync(command), DispatcherPriority.Background);
+        }
+
+        // macOS File Provider: Finder's actions leave their requests in the app group container (FinderRequests)
+        _finderRequests = new DispatcherTimer { Interval = FinderRequests.PollInterval };
+        _finderRequests.Tick += (_, _) => TakeFinderRequests();
+        if (OperatingSystem.IsMacOS())
+        {
+            _finderRequests.Start();
+        }
+
         // Crashed or hung last time: say so, with the report.
         Dispatcher.UIThread.Post(() => Dialogs.ProblemReportDialog.ShowUnseen(), DispatcherPriority.Background);
 
-        // macOS: opening the app again (Finder, Spotlight, Dock) shows the window.
+        // macOS: opening the app again (Finder, Spotlight, Dock) shows the window; a matdrive:// address (Finder's actions) runs its command.
         if (TryGetFeature(typeof(IActivatableLifetime)) is IActivatableLifetime activatable)
         {
             activatable.Activated += (_, activation) =>
             {
-                if (activation.Kind == ActivationKind.Reopen)
+                if (activation is ProtocolActivatedEventArgs { Kind: ActivationKind.OpenUri } protocol)
+                {
+                    if (AppCommands.FromUrl(protocol.Uri.ToString()) is { } fromUrl)
+                    {
+                        Ui.Post(() => _ = HandleCommandAsync(fromUrl));
+                    }
+                }
+                else if (activation.Kind == ActivationKind.Reopen)
                 {
                     ShowMainWindow();
                 }
@@ -286,6 +310,88 @@ public partial class App : Application
         navigate?.Invoke(_mainWindow);
     }
 
+    /// <summary>
+    /// A command of the Explorer's context menu (a path in the synced folder: its item from the state database, <see cref="SyncService.ItemAt"/>) or of Finder
+    /// (<c>matdrive://share?id=12</c>, a request file): "Freigeben …" and "Versionen …" open their dialog (in front of the window when it is open, else alone in
+    /// front), "Link kopieren" copies the first link (or a new one) with a notification, "Im Browser öffnen" opens the item's address. An error is a notification.
+    /// </summary>
+    public async Task HandleCommandAsync(AppCommand command)
+    {
+        if (_isExiting)
+        {
+            return;
+        }
+
+        try
+        {
+            if (command.RequestId is { } request)
+            {
+                FinderRequests.MarkHandled(request);
+            }
+
+            var item = await ItemOfAsync(command);
+            var owner = IsMainWindowShown ? _mainWindow : null;
+            switch (command.Kind)
+            {
+                case AppCommandKind.Share:
+                    await Dialogs.ShareDialog.ShowAsync(owner, item);
+                    break;
+                case AppCommandKind.Versions when item.Kind == DriveItemKind.Folder:
+                    throw new BusinessException($"„{item.Name}“ ist ein Ordner – Versionen haben nur Dateien.");
+                case AppCommandKind.Versions:
+                    await Dialogs.VersionsDialog.ShowAsync(owner, item);
+                    break;
+                case AppCommandKind.CopyLink:
+                    var url = await FilesService.LinkAsync(item.Id);
+                    await Ui.CopyTextAsync(_mainWindow, url);
+
+                    Notify("Link kopiert", $"Der Link zu „{item.Name}“ ist in der Zwischenablage: {url}");
+                    break;
+                default:
+                    Ui.OpenExternal(await FilesService.WebUrlAsync(item.Id));
+                    break;
+            }
+        }
+        catch (BusinessException exception)
+        {
+            Log.Warning($"Command {command.Kind} failed: {exception.Message}");
+            Notify("MatDrive", exception.Message, isWarning: true);
+        }
+    }
+
+    /// <summary>The item of a command: by its id, or by its path in the synced folder.</summary>
+    private static async Task<DriveItem> ItemOfAsync(AppCommand command)
+    {
+        if (command.ItemId is { } id)
+        {
+            return await FilesService.GetItemAsync(id);
+        }
+
+        var path = command.Path ?? "";
+        if (SyncService.Engine is null)
+        {
+            throw new BusinessException("MatDrive gleicht gerade keinen Ordner ab – „Freigeben“ und die anderen Befehle gehen im Fenster unter „Dateien“.");
+        }
+
+        var local = SyncService.ItemAt(path)
+                    ?? throw new BusinessException($"„{Path.GetFileName(Path.TrimEndingDirectorySeparator(path))}“ ist noch nicht auf dem Server – MatDrive lädt es gerade hoch, oder es wird nicht abgeglichen.");
+        return await FilesService.GetItemAsync(local.Id);
+    }
+
+    /// <summary>macOS File Provider: the requests of Finder's actions that did not come as an address (FinderRequests).</summary>
+    private void TakeFinderRequests()
+    {
+        if (!SyncService.IsFileProvider || _isExiting)
+        {
+            return;
+        }
+
+        foreach (var request in FinderRequests.Take())
+        {
+            _ = HandleCommandAsync(request);
+        }
+    }
+
     /// <summary>The setting "Erscheinungsbild": Wie das System, Hell, Dunkel (DESK-02).</summary>
     public static void ApplyTheme(ThemeChoice theme) => MatTheme.SetAppearance(theme switch
     {
@@ -303,6 +409,7 @@ public partial class App : Application
         }
 
         _isExiting = true;
+        _finderRequests?.Stop();
         UiWatchdog.Stop();
         Log.Info(forUpdate ? "MatDrive exiting for an update" : "MatDrive exiting");
         var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -441,7 +548,18 @@ public partial class App : Application
     private bool TakeSingleInstance()
     {
         _instance = new MatSingleInstance(AppInfo.ProductName, AppPaths.HasOverride ? AppPaths.DataDirectory : null);
-        _instance.SecondStart += (_, _) => Ui.Post(() => ShowMainWindow());
+        // a second start shows the window – or, from the Explorer's context menu (--share "<path>" …), runs its command
+        _instance.SecondStart += (_, args) => Ui.Post(() =>
+        {
+            if (AppCommands.FromArguments(args) is { } command)
+            {
+                _ = HandleCommandAsync(command);
+            }
+            else
+            {
+                ShowMainWindow();
+            }
+        });
         if (!_instance.TryClaim(_desktop?.Args ?? []))
         {
             Log.Info("MatDrive runs already: its window was asked to show");

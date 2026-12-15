@@ -80,7 +80,7 @@ public sealed record CachedFile(
 public sealed record OpenedFile(string Path, long ItemId, bool FromCache, bool IsOffline);
 
 /// <summary>
-/// The files of the drive used without a sync folder ("Nur in der App", and the coming "Dateien" page in every mode): <see cref="ListAsync"/> a folder of the server,
+/// The files of the drive used without a sync folder ("Nur in der App", and the "Dateien" page in every mode): <see cref="ListAsync"/> a folder of the server,
 /// <see cref="OpenAsync(long, CancellationToken)"/> a file = download it (a range resumes a broken download of the same version; the SHA-256 is checked) into the
 /// cache <c>&lt;data&gt;/cache/&lt;account&gt;/&lt;item id&gt;/&lt;name&gt;</c> and hand back its path (the copy there is used again when the server still has that version;
 /// offline the last copy); a watcher on the cache uploads what a program saved there with <c>If-Match</c> of the version it came from – the server changed
@@ -385,9 +385,10 @@ public sealed class AppFiles : IAsyncDisposable
         return removed;
     }
 
-    /// <summary>"Zwischenspeicher leeren": every file in sync goes (not those with a change, not those still open). Answers (removed, kept).</summary>
+    /// <summary>"Zwischenspeicher leeren": every file in sync goes (not those with a change, not those still open), and the read-only copies of versions. Answers (removed, kept).</summary>
     public (int Removed, int Kept) Clear()
     {
+        RemoveVersionCopies(CacheFolder);
         var removed = 0;
         var kept = 0;
         foreach (var file in Files)
@@ -438,6 +439,7 @@ public sealed class AppFiles : IAsyncDisposable
 
         try
         {
+            RemoveVersionCopies(cacheFolder);
             Directory.Delete(cacheFolder, recursive: true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -978,6 +980,33 @@ public sealed class AppFiles : IAsyncDisposable
         }
 
         return true;
+    }
+
+    /// <summary>The folder of the read-only copies of versions ("Versionen …" › Öffnen, <see cref="FilesService.OpenVersionAsync"/>) – they are never changes.</summary>
+    public const string VersionsFolderName = "versions";
+
+    /// <summary>Removes the read-only copies of versions (their attribute first: Windows refuses to delete a read-only file).</summary>
+    private static void RemoveVersionCopies(string cacheFolder)
+    {
+        var folder = Path.Combine(cacheFolder, VersionsFolderName);
+        if (!Directory.Exists(folder))
+        {
+            return;
+        }
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+            }
+
+            Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Log.Info($"The copies of versions stay (still open?): {exception.Message}");
+        }
     }
 
     private static FileStream OpenShared(string full) => new(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

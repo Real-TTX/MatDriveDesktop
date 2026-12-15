@@ -96,6 +96,88 @@ public sealed class DriveClient : IDisposable
     public Task<DriveItem> TrashAsync(long id, CancellationToken ct)
         => SendAsync<DriveItem>(HttpMethod.Post, DriveContract.Trash(id), null, null, RequestTimeout, ct);
 
+    /// <summary>Out of the trash (back into its folder, or to the top; a taken name gets a number).</summary>
+    public Task<DriveItem> RestoreAsync(long id, CancellationToken ct)
+        => SendAsync<DriveItem>(HttpMethod.Post, DriveContract.Restore(id), null, null, RequestTimeout, ct);
+
+    /// <summary>Gone for good with every version (only an item in the trash; 409 otherwise).</summary>
+    public Task DeleteForeverAsync(long id, CancellationToken ct) => SendAsync(HttpMethod.Delete, DriveContract.Delete(id), null, ct);
+
+    /// <summary>Starred (true) or not (false).</summary>
+    public Task SetStarAsync(long id, bool starred, CancellationToken ct) => SendAsync(starred ? HttpMethod.Post : HttpMethod.Delete, DriveContract.Star(id), null, ct);
+
+    // ---- lists besides the folders ----
+
+    /// <summary>Items whose name contains <paramref name="text"/>, anywhere in the drive.</summary>
+    public Task<DriveItemPage> SearchAsync(string text, int offset, int limit, CancellationToken ct)
+        => GetAsync<DriveItemPage>(DriveContract.Search + Query(("q", text), ("offset", Number(offset)), ("limit", Number(limit))), ct);
+
+    /// <summary>The files opened or saved last (any device, any app, the browser).</summary>
+    public Task<DriveItemPage> RecentAsync(int limit, CancellationToken ct) => GetAsync<DriveItemPage>(DriveContract.Recent + Query(("limit", Number(limit))), ct);
+
+    public Task<DriveItemPage> StarredAsync(int offset, int limit, CancellationToken ct)
+        => GetAsync<DriveItemPage>(DriveContract.Starred + Query(("offset", Number(offset)), ("limit", Number(limit))), ct);
+
+    /// <summary>What was put into the trash (the items themselves, not what lies below them).</summary>
+    public Task<DriveItemPage> TrashListAsync(int offset, int limit, CancellationToken ct)
+        => GetAsync<DriveItemPage>(DriveContract.TrashList + Query(("offset", Number(offset)), ("limit", Number(limit))), ct);
+
+    // ---- sharing (contract 1.34.0) ----
+
+    /// <summary>The links and people of an item and its address in the browser (404: not the person's own item, or in the trash).</summary>
+    public Task<DriveShares> GetSharesAsync(long id, CancellationToken ct) => GetAsync<DriveShares>(DriveContract.Shares(id), ct);
+
+    public Task<DriveLink> CreateLinkAsync(long id, DriveLinkRequest link, CancellationToken ct)
+        => SendAsync<DriveLink>(HttpMethod.Post, DriveContract.Links(id), JsonBody(link), null, RequestTimeout, ct);
+
+    /// <summary>The whole state of a link (a password left out stays, <see cref="DriveLinkRequest.RemovePassword"/> takes it away).</summary>
+    public Task<DriveLink> ChangeLinkAsync(long id, long linkId, DriveLinkRequest link, CancellationToken ct)
+        => SendAsync<DriveLink>(HttpMethod.Put, DriveContract.Link(id, linkId), JsonBody(link), null, RequestTimeout, ct);
+
+    public Task DeleteLinkAsync(long id, long linkId, CancellationToken ct) => SendAsync(HttpMethod.Delete, DriveContract.Link(id, linkId), null, ct);
+
+    /// <summary>Shares the item with the one account of exactly that address (MatCloud: sign-in name); 404 field <c>email</c> when nobody has it, 409 shared already.</summary>
+    public Task<DriveSharePerson> ShareWithAsync(long id, DriveShareRequest share, CancellationToken ct)
+        => SendAsync<DriveSharePerson>(HttpMethod.Post, DriveContract.People(id), JsonBody(share), null, RequestTimeout, ct);
+
+    public Task<DriveSharePerson> ChangeShareAsync(long id, long shareId, DriveShareRole role, CancellationToken ct)
+        => SendAsync<DriveSharePerson>(HttpMethod.Put, DriveContract.Person(id, shareId), JsonBody(new DriveShareRoleRequest(role)), null, RequestTimeout, ct);
+
+    public Task RemoveShareAsync(long id, long shareId, CancellationToken ct) => SendAsync(HttpMethod.Delete, DriveContract.Person(id, shareId), null, ct);
+
+    // ---- versions ----
+
+    /// <summary>The versions of a file, newest first.</summary>
+    public Task<DriveVersionList> GetVersionsAsync(long id, CancellationToken ct) => GetAsync<DriveVersionList>(DriveContract.Versions(id), ct);
+
+    /// <summary>An older version becomes the current one again – as a new version (<c>origin: restore</c>).</summary>
+    public Task<DriveItem> RestoreVersionAsync(long id, long versionId, CancellationToken ct)
+        => SendAsync<DriveItem>(HttpMethod.Post, DriveContract.VersionRestore(id, versionId), null, null, RequestTimeout, ct);
+
+    /// <summary>The bytes of one version into <paramref name="destination"/> (404 for a version of a file in the trash).</summary>
+    public async Task<DownloadResult> DownloadVersionAsync(long id, long versionId, Stream destination, IProgress<long>? progress, CancellationToken ct)
+    {
+        using var response = await _http.GetAsync(DriveContract.VersionContent(id, versionId).TrimStart('/'), HttpCompletionOption.ResponseHeadersRead, ct);
+        await ThrowIfFailedAsync(response, ct);
+        await using var body = await response.Content.ReadAsStreamAsync(ct);
+        var buffer = new byte[81920];
+        long written = 0;
+        int read;
+        while ((read = await body.ReadAsync(buffer, ct)) > 0)
+        {
+            if (DownloadLimit is { } limit)
+            {
+                await limit.WaitAsync(read, ct);
+            }
+
+            await destination.WriteAsync(buffer.AsMemory(0, read), ct);
+            written += read;
+            progress?.Report(written);
+        }
+
+        return new DownloadResult(response.Headers.ETag?.ToString() ?? string.Empty, false, written);
+    }
+
     // ---- content ----
 
     /// <summary>
@@ -231,6 +313,16 @@ public sealed class DriveClient : IDisposable
     // ---- helpers ----
 
     private Task<T> GetAsync<T>(string path, CancellationToken ct) => SendAsync<T>(HttpMethod.Get, path, null, null, RequestTimeout, ct);
+
+    /// <summary>A request without a body in the answer (204).</summary>
+    private async Task SendAsync(HttpMethod method, string path, HttpContent? content, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(RequestTimeout);
+        using var request = new HttpRequestMessage(method, path.TrimStart('/')) { Content = content };
+        using var response = await _http.SendAsync(request, timeout.Token);
+        await ThrowIfFailedAsync(response, timeout.Token);
+    }
 
     private async Task<T> SendAsync<T>(HttpMethod method, string path, HttpContent? content, string? ifMatch, TimeSpan timeoutAfter, CancellationToken ct)
     {

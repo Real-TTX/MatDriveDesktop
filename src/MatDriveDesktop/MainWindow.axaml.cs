@@ -17,19 +17,21 @@ using MatDriveDesktop.Pages;
 namespace MatDriveDesktop;
 
 /// <summary>
-/// The main window: Übersicht, Aktivität, Auswahl, the settings and Info in one window (DESK-03/04). The middle of the title bar shows the state of the sync – a click
+/// The main window: Übersicht, Dateien, Aktivität, Auswahl, the settings and Info in one window (DESK-03/04). The middle of the title bar shows the state of the sync – a click
 /// pauses or resumes it, or leads to the sign-in. Closing the window only hides it: MatDrive keeps syncing in the tray / menu bar (with "Anwendung ins Tray
-/// minimieren" off it ends: CloseToTrayOrExit). Keys: Ctrl/Cmd+1 … 3 the pages, +, settings, +B fold the menu, F5 refresh.
+/// minimieren" off it ends: CloseToTrayOrExit). Keys: Ctrl/Cmd+1 … 4 the pages, +, settings, +B fold the menu, F5 refresh.
 /// </summary>
 public partial class MainWindow : MatWindow
 {
     private readonly Lazy<OverviewPage> _overview = new(() => new OverviewPage());
+    private readonly Lazy<FilesPage> _files = new(() => new FilesPage());
     private readonly Lazy<ActivityPage> _activity = new(() => new ActivityPage());
     private readonly Lazy<SelectionPage> _selection = new(() => new SelectionPage());
     private readonly Lazy<SettingsPage> _settings = new(() => new SettingsPage());
     private readonly Lazy<AboutPage> _about = new(() => new AboutPage());
     private readonly DispatcherTimer _sizeTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
     private readonly MatNavItem _navOverview;
+    private readonly MatNavItem _navFiles;
     private readonly MatNavItem _navActivity;
     private readonly MatNavItem _navSelection;
     private readonly MatNavItem _navSettings;
@@ -51,10 +53,11 @@ public partial class MainWindow : MatWindow
 
         var command = Ui.CommandKey.Name;
         _navOverview = new MatNavItem("dashboard", "Übersicht", $"{command}+1");
-        _navActivity = new MatNavItem("activity", "Aktivität", $"{command}+2");
-        _navSelection = new MatNavItem("list-checks", "Auswahl", $"{command}+3");
+        _navFiles = new MatNavItem("folder", "Dateien", $"{command}+2");
+        _navActivity = new MatNavItem("activity", "Aktivität", $"{command}+3");
+        _navSelection = new MatNavItem("list-checks", "Auswahl", $"{command}+4");
         _navSettings = new MatNavItem("settings", "Einstellungen", $"{command}+,");
-        Sidebar.Items.AddRange([_navOverview, _navActivity, _navSelection]);
+        Sidebar.Items.AddRange([_navOverview, _navFiles, _navActivity, _navSelection]);
         Sidebar.Settings = _navSettings;
         Sidebar.Version = AppInfo.Version;
         Sidebar.Channel = AppInfo.Channel;
@@ -93,7 +96,15 @@ public partial class MainWindow : MatWindow
         SettingsService.Changed += (_, _) => Ui.Post(RefreshStatus);
         ApplySidebar();
         RefreshStatus();
-        ShowOverview();
+        // "Nur in der App": the files are the main page
+        if (SyncService.IsAppOnly)
+        {
+            ShowFiles();
+        }
+        else
+        {
+            ShowOverview();
+        }
     }
 
     /// <summary>Set by App when the application ends: then the window really closes.</summary>
@@ -117,6 +128,8 @@ public partial class MainWindow : MatWindow
     public Button PauseButton => StatusButton;
 
     public OverviewPage OverviewPage => _overview.Value;
+
+    public FilesPage FilesPage => _files.Value;
 
     public ActivityPage ActivityPage => _activity.Value;
 
@@ -153,6 +166,8 @@ public partial class MainWindow : MatWindow
     }
 
     public void ShowOverview() => Select(_navOverview, _overview.Value);
+
+    public void ShowFiles() => Select(_navFiles, _files.Value);
 
     public void ShowActivity() => Select(_navActivity, _activity.Value);
 
@@ -229,8 +244,9 @@ public partial class MainWindow : MatWindow
         Action? show = e.Key switch
         {
             Key.D1 => ShowOverview,
-            Key.D2 => ShowActivity,
-            Key.D3 => ShowSelection,
+            Key.D2 => ShowFiles,
+            Key.D3 => ShowActivity,
+            Key.D4 => ShowSelection,
             Key.OemComma => () => ShowSettings(),
             Key.B when !e.KeyModifiers.HasFlag(KeyModifiers.Shift) => ToggleSidebar,
             _ => null,
@@ -247,6 +263,10 @@ public partial class MainWindow : MatWindow
         if (item == _navSettings)
         {
             ShowSettings();
+        }
+        else if (item == _navFiles)
+        {
+            ShowFiles();
         }
         else if (item == _navActivity)
         {

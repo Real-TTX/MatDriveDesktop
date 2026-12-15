@@ -269,6 +269,7 @@ public static class AccountService
         await SyncService.StopAsync();
         FilesOnDemand.Release(account); // Windows: the cloud folder becomes a plain folder (what was only online goes, the rest stays)
         FileProviderMode.SignOut(account); // macOS with the File Provider: the domain and account.json go
+        ShellIntegration.Unregister(); // Windows: MatDrive leaves the Explorer's context menu
         if (account.Kind == ServerKind.MatCloud && account.IsSignedIn && ReadSecret(account) is { } token)
         {
             try

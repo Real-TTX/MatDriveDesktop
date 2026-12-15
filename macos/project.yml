@@ -46,6 +46,20 @@ targets:
           NSExtensionPointIdentifier: com.apple.fileprovider-nonui
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).FileProviderExtension
           NSExtensionFileProviderSupportsEnumeration: true
+          # Finder's context menu (FinderActions.swift): one item that is not the top of the domain; the app answers "Versionen …" of a folder itself
+          NSExtensionFileProviderActions:
+            - NSExtensionFileProviderActionIdentifier: info.schmoldt.matdrive.desktop.action.share
+              NSExtensionFileProviderActionName: Freigeben …
+              NSExtensionFileProviderActionActivationRule: &oneItem "fileproviderItems.@count == 1 AND SUBQUERY(fileproviderItems, $fileproviderItem, $fileproviderItem.itemIdentifier == 'NSFileProviderRootContainerItemIdentifier').@count == 0"
+            - NSExtensionFileProviderActionIdentifier: info.schmoldt.matdrive.desktop.action.copy-link
+              NSExtensionFileProviderActionName: Link kopieren
+              NSExtensionFileProviderActionActivationRule: *oneItem
+            - NSExtensionFileProviderActionIdentifier: info.schmoldt.matdrive.desktop.action.versions
+              NSExtensionFileProviderActionName: Versionen …
+              NSExtensionFileProviderActionActivationRule: *oneItem
+            - NSExtensionFileProviderActionIdentifier: info.schmoldt.matdrive.desktop.action.open-web
+              NSExtensionFileProviderActionName: Im Browser öffnen
+              NSExtensionFileProviderActionActivationRule: *oneItem
         NSLocalNetworkUsageDescription: MatDrive verbindet sich mit deinem MatDrive- oder MatCloud-Server, auch wenn er in deinem Netzwerk steht.
     entitlements:
       path: FileProvider/MatDriveFileProvider.entitlements

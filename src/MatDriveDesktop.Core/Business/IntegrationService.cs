@@ -194,6 +194,11 @@ public static class IntegrationService
 
         var fileProviderNow = from == IntegrationMode.Integrated && SyncService.IsFileProvider;
         await SyncService.StopAsync();
+        if (target != IntegrationMode.Integrated)
+        {
+            ShellIntegration.Unregister(); // the Explorer's context menu belongs to "Im Explorer" only
+        }
+
         Log.Info($"Integration: {from} → {target}");
         switch (target)
         {

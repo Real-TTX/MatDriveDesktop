@@ -260,6 +260,14 @@ release_one() {
   # a server in the local network (a NAS) needs the person's consent; macOS asks with the app's text
   /usr/libexec/PlistBuddy -c 'Print :NSLocalNetworkUsageDescription' "$plist" >/dev/null 2>&1 \
     || /usr/libexec/PlistBuddy -c 'Add :NSLocalNetworkUsageDescription string MatDrive verbindet sich mit deinem MatDrive- oder MatCloud-Server, auch wenn er in deinem Netzwerk steht.' "$plist"
+  # matdrive://share?id=… – Finder's actions of the extension reach the app this way (FinderActions.swift); a bundle of an older package-macos.sh lacks it
+  if ! /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:0' "$plist" >/dev/null 2>&1; then
+    /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes array' \
+      -c 'Add :CFBundleURLTypes:0 dict' \
+      -c 'Add :CFBundleURLTypes:0:CFBundleURLName string info.schmoldt.matdrive.desktop' \
+      -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' \
+      -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string matdrive' "$plist"
+  fi
 
   # inside out: the extension, the helper, every other file of the .NET publish, then the app with the main binary
   xattr -cr "$app"

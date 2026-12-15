@@ -69,6 +69,71 @@ public sealed class LiveServerTests : IAsyncLifetime
     }
 
     [LiveFact]
+    public async Task Sharing_versions_and_the_lists_of_the_page_work_on_a_real_MatDrive()
+    {
+        var top = await _web.CreateFolderAsync(null, _top, CancellationToken.None);
+        var folder = await _web.CreateFolderAsync(top.Id, "Umbau", CancellationToken.None);
+        using var first = new MemoryStream("Fassung 1"u8.ToArray());
+        var file = await _web.CreateFileAsync(folder.Id, "Angebot.txt", first, first.Length, MatCloud.Contract.Drive.DriveNameConflict.Fail, null, CancellationToken.None);
+        using var second = new MemoryStream("Fassung 2"u8.ToArray());
+        file = await _web.SaveContentAsync(file.Id, second, second.Length, file.ETag!, null, CancellationToken.None);
+
+        // the item's address and the sharing of a folder: a link with password, until a day, upload; changed; deleted
+        var item = await _web.GetItemAsync(file.Id, CancellationToken.None);
+        Assert.False(string.IsNullOrEmpty(item.WebUrl));
+        var shares = await _web.GetSharesAsync(folder.Id, CancellationToken.None);
+        Assert.True(shares.CanShare);
+        Assert.Empty(shares.Links);
+        var request = Core.Business.FilesService.LinkRequest(new Core.Business.LinkOptions("geheim12", ExpiresOn: DateTime.Today.AddDays(5), AllowUpload: true, Note: "e2e"), isFolder: true, DateTime.Today);
+        var link = await _web.CreateLinkAsync(folder.Id, request, CancellationToken.None);
+        Assert.True(link.HasPassword);
+        Assert.True(link.AllowUpload);
+        Assert.Equal(DateTime.Today.AddDays(5), link.ExpiresAt!.Value.ToLocalTime().Date);
+        var kept = await _web.ChangeLinkAsync(folder.Id, link.Id, request with { Password = null, Note = "geändert" }, CancellationToken.None);
+        Assert.True(kept.HasPassword);
+        Assert.Equal(link.Url, kept.Url);
+        var removed = await _web.ChangeLinkAsync(folder.Id, link.Id, request with { Password = null, RemovePassword = true }, CancellationToken.None);
+        Assert.False(removed.HasPassword);
+        var upload = await Assert.ThrowsAsync<DriveApiException>(() => _web.CreateLinkAsync(file.Id, new MatCloud.Contract.Drive.DriveLinkRequest(AllowUpload: true), CancellationToken.None));
+        Assert.Equal("allowUpload", upload.Field);
+        var shortPassword = await Assert.ThrowsAsync<DriveApiException>(() => _web.CreateLinkAsync(file.Id, new MatCloud.Contract.Drive.DriveLinkRequest("kurz"), CancellationToken.None));
+        Assert.Equal("password", shortPassword.Field);
+        await _web.DeleteLinkAsync(folder.Id, link.Id, CancellationToken.None);
+        Assert.Empty((await _web.GetSharesAsync(folder.Id, CancellationToken.None)).Links);
+
+        // people: nobody with that address → 404 at the field
+        var nobody = await Assert.ThrowsAsync<DriveApiException>(() =>
+            _web.ShareWithAsync(folder.Id, new MatCloud.Contract.Drive.DriveShareRequest($"niemand-{Guid.NewGuid():N}@example.com"), CancellationToken.None));
+        Assert.True(nobody.IsNotFound);
+        Assert.Equal("email", nobody.Field);
+
+        // versions: listed with where they came from, read, restored as a new one
+        var versions = (await _web.GetVersionsAsync(file.Id, CancellationToken.None)).Versions;
+        Assert.Equal([2, 1], versions.Select(v => v.Number));
+        Assert.True(versions[0].IsCurrent);
+        Assert.Equal("app", versions[0].Origin);
+        using var old = new MemoryStream();
+        await _web.DownloadVersionAsync(file.Id, versions[1].Id, old, null, CancellationToken.None);
+        Assert.Equal("Fassung 1", System.Text.Encoding.UTF8.GetString(old.ToArray()));
+        var restored = await _web.RestoreVersionAsync(file.Id, versions[1].Id, CancellationToken.None);
+        Assert.Equal(3, restored.Version);
+        var after = (await _web.GetVersionsAsync(file.Id, CancellationToken.None)).Versions;
+        Assert.Equal("restore", after[0].Origin);
+
+        // the lists of the page: search, star, trash and back
+        Assert.Contains((await _web.SearchAsync("Angebot", 0, 50, CancellationToken.None)).Items, i => i.Id == file.Id);
+        await _web.SetStarAsync(file.Id, true, CancellationToken.None);
+        Assert.Contains((await _web.StarredAsync(0, 50, CancellationToken.None)).Items, i => i.Id == file.Id);
+        await _web.SetStarAsync(file.Id, false, CancellationToken.None);
+        Assert.NotNull(await _web.RecentAsync(20, CancellationToken.None));
+        await _web.TrashAsync(file.Id, CancellationToken.None);
+        Assert.Contains((await _web.TrashListAsync(0, 100, CancellationToken.None)).Items, i => i.Id == file.Id);
+        Assert.True((await Assert.ThrowsAsync<DriveApiException>(() => _web.GetSharesAsync(file.Id, CancellationToken.None))).IsNotFound);
+        await _web.RestoreAsync(file.Id, CancellationToken.None);
+        Assert.False((await _web.GetItemAsync(file.Id, CancellationToken.None)).IsTrashed);
+    }
+
+    [LiveFact]
     public async Task Two_computers_meet_on_a_real_MatDrive()
     {
         var (pc, pcFolder) = Engine("PC");

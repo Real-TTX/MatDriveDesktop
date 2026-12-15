@@ -96,7 +96,7 @@ public static class SyncService
 
     /// <summary>
     /// The files of the drive in the app (open into the cache, upload, list – <see cref="AppFiles"/>): there while the account is signed in and set up, in every mode;
-    /// null otherwise. The coming "Dateien" page uses it.
+    /// null otherwise. The "Dateien" page uses it.
     /// </summary>
     public static AppFiles? Files => _appFiles;
 
@@ -131,6 +131,11 @@ public static class SyncService
         if (!account.IsSignedIn || account.IsExpired || SetupService.IsRequired(account))
         {
             // nothing is synced before the setup is done (the folder and the selection are chosen there)
+            if (!account.IsSignedIn)
+            {
+                ShellIntegration.Unregister();
+            }
+
             Raise(Status);
             return;
         }
@@ -152,6 +157,7 @@ public static class SyncService
             if (settings.Integration == IntegrationMode.AppOnly)
             {
                 client.Dispose();
+                ShellIntegration.Unregister();
                 Log.Info("Only in the app: no folder is synced");
                 Raise(Status);
                 return;
@@ -159,6 +165,7 @@ public static class SyncService
 
             if (settings.Integration == IntegrationMode.Integrated && FileProviderMode.Control() is { } control)
             {
+                ShellIntegration.Unregister();
                 StartFileProvider(account, client, control, settings);
                 return;
             }
@@ -204,6 +211,8 @@ public static class SyncService
                 _releaseTimer = new Timer(_ => CheckReleasePending(), null, ReleaseCheckInterval, ReleaseCheckInterval);
             }
 
+            // Windows "Im Explorer": Freigeben, Link kopieren, Versionen and Im Browser öffnen in the Explorer's context menu of the folder
+            ShellIntegration.Apply(ShellIntegration.ShouldRegister(OperatingSystem.IsWindows(), settings.Integration, engineRuns: true) ? replica.Root : null);
             Log.Info($"Sync started in {replica.Root}");
         }
     }
@@ -406,6 +415,54 @@ public static class SyncService
 
     /// <summary>The answer to the mass-delete guard (true: delete; false: restore).</summary>
     public static void AnswerMassDelete(bool delete) => _engine?.AnswerMassDelete(delete);
+
+    /// <summary>
+    /// Where these items are on this computer ("Dateien"): the engine of the folder modes knows it; "Nur in der App", macOS' File Provider and without an engine
+    /// every item is <see cref="LocalPresence.NotHere"/>. The sample of the snapshots: Fotos/Archiv not selected, the rest here.
+    /// </summary>
+    public static IReadOnlyDictionary<long, LocalState> LocalStates(IReadOnlyCollection<long> ids)
+    {
+        if (SampleForSnapshots is { Drive: not null } && !IsAppOnly)
+        {
+            return ids.ToDictionary(id => id, id => new LocalState(SampleDrive.Presence(id)));
+        }
+
+        if (_engine is { } engine && !IsAppOnly)
+        {
+            try
+            {
+                return engine.LocalStates(ids);
+            }
+            catch (Exception exception) when (exception is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException or InvalidOperationException)
+            {
+                Log.Info($"Where the items are is not known: {exception.Message}");
+            }
+        }
+
+        return ids.ToDictionary(id => id, _ => new LocalState(LocalPresence.NotHere));
+    }
+
+    /// <summary>
+    /// The item of the synced folder at <paramref name="fullPath"/> (the Explorer's context menu: "Freigeben …" of a file there) from the engine's state database; null
+    /// when it is outside the folder, the folder itself, not synced yet, or no engine runs.
+    /// </summary>
+    public static LocalItem? ItemAt(string fullPath)
+    {
+        if (_engine is not { } engine || string.IsNullOrWhiteSpace(fullPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            return engine.ItemAt(fullPath);
+        }
+        catch (Exception exception) when (exception is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException or ArgumentException or IOException)
+        {
+            Log.Info($"No item at the path: {exception.Message}");
+            return null;
+        }
+    }
 
     /// <summary>The folders of the server as the engine's mirror knows them.</summary>
     public static IReadOnlyList<RemoteFolder> RemoteFolders() => SampleForSnapshots?.Folders ?? _engine?.RemoteFolders() ?? [];

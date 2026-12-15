@@ -32,6 +32,13 @@ internal sealed class TestData : IDisposable
         SyncService.SampleForSnapshots = null;
         FilesOnDemand.DisabledForTests = true; // never a cloud sync root (CloudFilesTests registers one in a temp folder on purpose)
         FileProviderMode.ControlForTests = null; // never a real matdrive-fpctl (FileProviderTests use a fake)
+        Registry = new FakeRegistry();
+        ShellIntegration.RegistryForTests = Registry; // never the real registry: the Explorer's context menu goes into a dictionary
+        ShellIntegration.ExecutableForTests = @"C:\Programme\MatDrive\MatDrive.exe";
+        FinderRequests.FolderForTests = Path.Combine(Folder, "group-container", FinderRequests.FolderName);
+        Ui.CopiedForTests = null;
+        Ui.PickFilesForTests = () => [];
+        Ui.PickSaveFileForTests = _ => null;
         SyncService.FileProviderOptionsForTests = null;
         Ui.OpenExternalForTests = _ => { }; // never a real browser or folder
         FileSystemActions.ForTests = (_, _) => { };
@@ -46,6 +53,9 @@ internal sealed class TestData : IDisposable
 
     public string Folder { get; }
 
+    /// <summary>The registry of the test (HKCU\Software\Classes as a dictionary).</summary>
+    public FakeRegistry Registry { get; }
+
     /// <summary>The setup after the sign-in, done as it is (the account's folder, everything, the setting of files on demand): the sync may start.</summary>
     public void FinishSetup()
     {
@@ -58,6 +68,12 @@ internal sealed class TestData : IDisposable
     {
         SyncService.StopAsync().GetAwaiter().GetResult();
         FileProviderMode.ControlForTests = null;
+        ShellIntegration.RegistryForTests = null;
+        ShellIntegration.ExecutableForTests = null;
+        FinderRequests.FolderForTests = null;
+        Ui.CopiedForTests = null;
+        Ui.PickFilesForTests = null;
+        Ui.PickSaveFileForTests = null;
         SyncService.FileProviderOptionsForTests = null;
         SyncService.RecycleBinForTests = null;
         SyncService.SampleForSnapshots = null;
@@ -85,6 +101,32 @@ internal sealed class TestData : IDisposable
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             // a file still open by a failed test: the temp folder cleans itself
+        }
+    }
+}
+
+/// <summary><c>HKCU\Software\Classes</c> of a test: keys (case-insensitive) with their values.</summary>
+internal sealed class FakeRegistry : Core.Platform.Windows.IClassesRegistry
+{
+    public Dictionary<string, Dictionary<string, string>> Keys { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public void SetValue(string key, string? name, string value)
+    {
+        if (!Keys.TryGetValue(key, out var values))
+        {
+            Keys[key] = values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        values[name ?? ""] = value;
+    }
+
+    public string? GetValue(string key, string? name) => Keys.TryGetValue(key, out var values) && values.TryGetValue(name ?? "", out var value) ? value : null;
+
+    public void DeleteTree(string key)
+    {
+        foreach (var below in Keys.Keys.Where(k => k.Equals(key, StringComparison.OrdinalIgnoreCase) || k.StartsWith(key + "\\", StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            Keys.Remove(below);
         }
     }
 }

@@ -17,6 +17,28 @@ final class FileProviderTests: XCTestCase {
         XCTAssertEqual(FileProviderExtension.conflictName("a.tar.gz", device: "Mac", date: at), "a.tar (Konflikt von Mac 2026-12-14 2015).gz")
     }
 
+    func testFinderActionsWriteARequestAndOpenTheAddress() throws {
+        XCTAssertEqual(FinderAction(identifier: NSFileProviderExtensionActionIdentifier("info.schmoldt.matdrive.desktop.action.versions")), .versions)
+        XCTAssertNil(FinderAction(identifier: NSFileProviderExtensionActionIdentifier("com.example.other.share")))
+        for action in FinderAction.allCases {
+            XCTAssertEqual(FinderAction(identifier: action.identifier), action)
+        }
+
+        let container = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: container) }
+        var opened: URL?
+        let at = ISO8601DateFormatter().date(from: "2026-12-15T10:00:00Z")!
+        let request = try FinderAction.perform(.copyLink, itemId: 12, container: container, now: at) { opened = $0; return false }
+        XCTAssertEqual(opened?.absoluteString, "matdrive://copy-link?id=12&request=\(request)")
+        let file = container.appendingPathComponent("requests/\(request).json")
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: String]
+        XCTAssertEqual(json, ["id": request, "action": "copy-link", "itemId": "12", "createdAt": "2026-12-15T10:00:00Z"])
+
+        // no container and the address refused: the action says so
+        XCTAssertThrowsError(try FinderAction.perform(.share, itemId: 1, container: nil) { _ in false })
+        XCTAssertNoThrow(try FinderAction.perform(.share, itemId: 1, container: nil) { _ in true })
+    }
+
     func testDatesWithSevenFractionDigits() {
         let date = DriveDate.parse("2026-12-14T19:29:00.1234567+00:00")!
         XCTAssertEqual(date.timeIntervalSince1970, DriveDate.parse("2026-12-14T19:29:00Z")!.timeIntervalSince1970 + 0.1234567, accuracy: 0.0001)

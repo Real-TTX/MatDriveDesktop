@@ -79,6 +79,75 @@ internal static class Texts
 
     public static string ServerKindName(ServerKind kind) => kind == ServerKind.MatCloud ? "MatCloud" : "MatDrive";
 
+    /// <summary>The icon of a file by its type (the extension), a folder's own.</summary>
+    public static string FileIcon(string name, bool isFolder)
+    {
+        if (isFolder)
+        {
+            return "folder";
+        }
+
+        return Path.GetExtension(name).TrimStart('.').ToLowerInvariant() switch
+        {
+            "jpg" or "jpeg" or "png" or "gif" or "heic" or "heif" or "webp" or "bmp" or "tif" or "tiff" or "svg" or "raw" or "dng" or "cr2" or "nef" or "arw" => "image",
+            "pdf" or "doc" or "docx" or "odt" or "rtf" or "txt" or "md" or "pages" => "file-text",
+            "xls" or "xlsx" or "xlsm" or "ods" or "csv" or "numbers" => "table",
+            "ppt" or "pptx" or "odp" or "key" => "presentation",
+            "zip" or "7z" or "rar" or "tar" or "gz" or "tgz" or "bz2" or "xz" or "dmg" or "iso" => "archive",
+            "mp3" or "wav" or "flac" or "m4a" or "aac" or "ogg" or "opus" => "volume",
+            "mp4" or "mov" or "mkv" or "avi" or "webm" or "m4v" => "play",
+            "cs" or "js" or "ts" or "json" or "xml" or "html" or "css" or "py" or "sh" or "ps1" or "yml" or "yaml" or "sql" or "java" or "swift" => "code",
+            _ => "file",
+        };
+    }
+
+    /// <summary>Where an item is on this computer, in a word or two (the column of "Dateien"); empty: no column.</summary>
+    public static string PresenceWord(LocalPresence presence) => presence switch
+    {
+        LocalPresence.Here => "Auf diesem Computer",
+        LocalPresence.OnlineOnly => "Nur online",
+        LocalPresence.NotSelected => "Nicht ausgewählt",
+        LocalPresence.Pending => "Noch nicht hier",
+        _ => "",
+    };
+
+    public static string PresenceIcon(LocalPresence presence) => presence switch
+    {
+        LocalPresence.Here => "check-circle",
+        LocalPresence.OnlineOnly => "cloud",
+        LocalPresence.NotSelected => "eye-off",
+        _ => "clock",
+    };
+
+    public static string PresenceToken(LocalPresence presence) => presence switch
+    {
+        LocalPresence.Here => "Mat.Success",
+        LocalPresence.OnlineOnly => "Mat.AccentText",
+        _ => "Mat.TextMuted",
+    };
+
+    /// <summary>The role of a person an item is shared with.</summary>
+    public static string RoleWord(MatCloud.Contract.Drive.DriveShareRole role) => role == MatCloud.Contract.Drive.DriveShareRole.Editor ? "Bearbeiter" : "Leser";
+
+    /// <summary>What a role may do (the hint beside the choice).</summary>
+    public static string RoleHint(MatCloud.Contract.Drive.DriveShareRole role) => role == MatCloud.Contract.Drive.DriveShareRole.Editor
+        ? "darf ansehen, herunterladen und ändern"
+        : "darf ansehen und herunterladen";
+
+    /// <summary>How a version came, in German words (the server's <c>origin</c>).</summary>
+    public static string OriginWord(string? origin) => origin?.ToLowerInvariant() switch
+    {
+        "upload" => "Im Browser hochgeladen",
+        "app" => "Aus einer App",
+        "webdav" => "Über WebDAV",
+        "office" => "Office im Browser",
+        "editor" => "Texteditor im Browser",
+        "restore" => "Wiederhergestellt",
+        "copy" => "Kopiert",
+        null or "" => "–",
+        var other => other,
+    };
+
     /// <summary>"Aktuell · 14:28" for the title bar.</summary>
     public static string StatusLine(SyncStatus status) => status.State switch
     {

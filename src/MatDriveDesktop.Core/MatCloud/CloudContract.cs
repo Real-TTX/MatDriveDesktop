@@ -1,4 +1,4 @@
-// MatCloud.Contract 1.33.0 – a copy from MatCloud, do not edit here
+// MatCloud.Contract 1.34.0 – a copy from MatCloud, do not edit here
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
