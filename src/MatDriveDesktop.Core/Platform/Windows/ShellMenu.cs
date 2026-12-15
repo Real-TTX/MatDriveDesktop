@@ -78,7 +78,7 @@ public static class ShellMenu
     /// The condition of the menu: the item's path begins with the folder and a backslash (<c>System.ItemPathDisplay:~&lt;"C:\Users\anna\MatDrive\"</c>; <c>~&lt;</c> = "begins
     /// with", the quotes keep spaces). "C:\Users\anna\MatDrive" itself and "C:\Users\anna\MatDrive alt\x" do not begin with it.
     /// </summary>
-    public static string AppliesTo(string root) => $"System.ItemPathDisplay:~<\"{Path.TrimEndingDirectorySeparator(Path.GetFullPath(root))}\\\"";
+    public static string AppliesTo(string root) => $"System.ItemPathDisplay:~<\"{root.Trim().TrimEnd('\\', '/')}\\\""; // a full Windows path (the engine's folder)
 
     /// <summary>The command line of a command (<c>"C:\…\MatDrive.exe" --share "%1"</c>).</summary>
     public static string CommandLine(string executable, AppCommandKind kind) => $"\"{executable}\" {AppCommands.ArgumentOf(kind)} \"%1\"";
