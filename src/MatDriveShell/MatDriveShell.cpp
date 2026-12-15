@@ -23,6 +23,7 @@
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "user32.lib")
 
 // The class of the verb (the same id in package/AppxManifest.xml): {6F1C0D35-7B2E-4C1A-9E57-2B8D6A41C0D1}
 static const CLSID CLSID_MatDriveCommand = { 0x6f1c0d35, 0x7b2e, 0x4c1a, { 0x9e, 0x57, 0x2b, 0x8d, 0x6a, 0x41, 0xc0, 0xd1 } };
