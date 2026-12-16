@@ -26,6 +26,8 @@ internal static class SelfTest
 
     public static async Task<int> RunAsync(string reportPath)
     {
+        // the self test checks the German program (it looks for German words in the windows)
+        App.ApplyLanguage(MatDesktop.MatLanguage.German);
         var report = new StringBuilder($"MatDrive {AppInfo.Version} self test, data folder {AppPaths.DataDirectory}{Environment.NewLine}");
         var failures = 0;
         TokenStore.UseMemoryForTests(true);

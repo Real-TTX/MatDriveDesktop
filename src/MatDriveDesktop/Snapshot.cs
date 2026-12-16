@@ -22,6 +22,9 @@ internal static class Snapshot
 {
     public const string Argument = "--snapshot";
 
+    /// <summary>"--language en": the pictures in English (German without it).</summary>
+    public const string LanguageArgument = "--language";
+
     /// <summary>What every picture shows as version, channel and computer.</summary>
     public const string Version = "1.0.0";
 
@@ -71,11 +74,14 @@ internal static class Snapshot
         }
 
         var folder = Path.GetFullPath(args[index + 1]);
+        // the pictures are German (docs/images) unless "--language en" asks for the English ones, whatever the language of the machine
+        var language = Array.IndexOf(args, LanguageArgument) is var at and >= 0 && at + 1 < args.Length ? MatDesktop.MatLanguage.Normalize(args[at + 1]) ?? MatDesktop.MatLanguage.German : MatDesktop.MatLanguage.German;
         AppBuilder.Configure<App>()
             .UseSkia()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
             .SetupWithoutStarting();
         AvaloniaSynchronizationContext.InstallIfNeeded();
+        App.ApplyLanguage(language);
 
         int exitCode;
         try
@@ -504,6 +510,8 @@ internal static class Snapshot
         FolderRules.OtherCloudFoldersForTests = () => [];
         FolderRules.FreeBytesForTests = _ => 214_748_364_800; // 200 GB free
         FolderRules.PlatformForTests = _ => new OnDemandPlatform(OperatingSystem.IsWindows(), new Version(10, 0, 26100), "NTFS", IsNetworkDrive: false);
+        // the setting Language is the one the pictures are drawn in (the row shows it chosen, without "Jetzt neu starten")
+        SettingsService.Update(settings => settings with { Language = MatDesktop.MatLanguage.Setting });
         SampleData.SignIn(SyncFolder);
         SyncService.SampleForSnapshots = SampleData.View();
         return new Restore(() =>

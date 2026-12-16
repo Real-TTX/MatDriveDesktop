@@ -24,6 +24,9 @@ public sealed record AppSettings
 {
     public ThemeChoice Theme { get; init; } = ThemeChoice.System;
 
+    /// <summary>The language of the program: null = the system's (German for a German system, else English), "de" or "en" (MatDesktop's MatLanguage; takes effect at the next start).</summary>
+    public string? Language { get; init; }
+
     /// <summary>The density of the file list of "Dateien" (Aktivität and the dialogs keep their cards).</summary>
     public ListDensity FileListDensity { get; init; } = ListDensity.Compact;
 

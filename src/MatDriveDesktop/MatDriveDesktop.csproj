@@ -60,6 +60,8 @@
   <ItemGroup>
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />
+    <!-- T("Deutsch", "English") / F(...) in every file: the texts a person reads (MatDesign docs/LANGUAGES.md) -->
+    <Using Include="MatDesktop.MatLanguage" Static="true" />
   </ItemGroup>
 
   <ItemGroup>

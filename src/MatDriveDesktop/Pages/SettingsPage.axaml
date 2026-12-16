@@ -184,6 +184,8 @@
                   <ComboBoxItem Content="Dunkel" />
                 </ComboBox>
               </mat:MatSettingRow>
+              <!-- Sprache: Wie das System, Deutsch, English (MatDesktop's row; takes effect after a restart) -->
+              <mat:MatLanguageRow x:Name="LanguageRow" />
               <mat:MatSettingRow Title="Dichte" Description="Wie dicht die Dateien unter „Dateien“ stehen: kompakt wie im Explorer und im Finder, oder normal als Karten.">
                 <ComboBox x:Name="DensityChoice" MinWidth="170" AutomationProperties.Name="Dichte">
                   <ComboBoxItem Content="Kompakt" />
