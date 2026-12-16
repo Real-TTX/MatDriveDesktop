@@ -47,7 +47,7 @@ internal static class MatDriveSetup
                                                   or System.Runtime.InteropServices.COMException or System.Security.SecurityException)
             {
                 Log.Error(isUninstall ? "Uninstall failed" : "Setup failed", exception);
-                throw new InvalidOperationException($"{exception.Message}\n\nDetails stehen im Protokoll ({AppPaths.LogDirectory}).", exception);
+                throw new InvalidOperationException(F("{0}\n\nDetails stehen im Protokoll ({1}).", "{0}\n\nDetails are in the log ({1}).", exception.Message, AppPaths.LogDirectory), exception);
             }
         });
 
@@ -76,35 +76,39 @@ internal static class MatDriveSetup
         {
             MatSetupMode.Uninstall =>
             [
-                MatSetupStep.Uninstall("Programm, Startmenü-Eintrag, Desktop-Verknüpfung und Autostart werden entfernt. Der MatDrive-Ordner mit deinen Dateien bleibt erhalten (und alles auf dem Server)."),
+                MatSetupStep.Uninstall(T("Programm, Startmenü-Eintrag, Desktop-Verknüpfung und Autostart werden entfernt. Der MatDrive-Ordner mit deinen Dateien bleibt erhalten (und alles auf dem Server).",
+                    "The program, the Start menu entry, the desktop shortcut and autostart are removed. The MatDrive folder with your files stays (and everything on the server).")),
             ],
             MatSetupMode.Update =>
             [
-                MatSetupStep.Welcome(string.Empty, Note("Ein laufendes MatDrive wird beendet und danach wieder gestartet.")),
+                MatSetupStep.Welcome(string.Empty, Note(T("Ein laufendes MatDrive wird beendet und danach wieder gestartet.", "A running MatDrive is closed and started again afterwards."))),
             ],
             _ =>
             [
                 // SETUP-03: for the user, without administrator rights, and where to. The folder on a line of its own: wrapped
                 // inside a sentence the path breaks after "C:".
                 MatSetupStep.Welcome(
-                    "MatDrive hält einen Ordner auf diesem Computer gleich mit deinem Drive – in der MatCloud oder auf deinem eigenen MatDrive. Es läuft unsichtbar im Infobereich.",
-                    Note($"Wird für dein Benutzerkonto installiert – ohne Administratorrechte – nach\n{programFolder}")),
+                    T("MatDrive hält einen Ordner auf diesem Computer gleich mit deinem Drive – in der MatCloud oder auf deinem eigenen MatDrive. Es läuft unsichtbar im Infobereich.",
+                        "MatDrive keeps a folder on this computer the same as your drive – on MatCloud or on your own MatDrive. It runs out of sight in the notification area."),
+                    Note(F("Wird für dein Benutzerkonto installiert – ohne Administratorrechte – nach\n{0}", "Installed for your user account – without administrator rights – to\n{0}", programFolder))),
                 MatSetupStep.WithOptions(null, [.. Options()]),
             ],
         };
 
         var finish = isUninstall
             ? MatSetupStep.Finish(UninstalledText(deleteData: false), offersStart: false)
-            : MatSetupStep.Finish($"MatDrive {AppInfo.Version} ist installiert. Öffne es über das Startmenü oder das Symbol im Infobereich.");
+            : MatSetupStep.Finish(F("MatDrive {0} ist installiert. Öffne es über das Startmenü oder das Symbol im Infobereich.",
+                "MatDrive {0} is installed. Open it from the Start menu or the icon in the notification area.", AppInfo.Version));
         var version = isUninstall ? installedVersion ?? AppInfo.Version : AppInfo.Version;
         var window = new MatSetupWindow(new MatSetup(AppInfo.ProductName, version, AppInfo.Channel, mode, steps, work)
         {
             Logo = Ui.Logo,
             WordMark = WordMark(),
-            InstalledVersion = installedVersion ?? "eine ältere Version",
+            InstalledVersion = installedVersion ?? T("eine ältere Version", "an older version"),
             Finish = finish,
-            DeleteDataText = "Auch meine Daten auf diesem Computer löschen",
-            DeleteDataDescription = "Die Anmeldung, die Einstellungen und der Stand des Abgleichs. Der MatDrive-Ordner mit deinen Dateien bleibt immer erhalten.",
+            DeleteDataText = T("Auch meine Daten auf diesem Computer löschen", "Also delete my data on this computer"),
+            DeleteDataDescription = T("Die Anmeldung, die Einstellungen und der Stand des Abgleichs. Der MatDrive-Ordner mit deinen Dateien bleibt immer erhalten.",
+                "The sign-in, the settings and the state of syncing. The MatDrive folder with your files always stays."),
         });
         return window;
     }
@@ -118,7 +122,7 @@ internal static class MatDriveSetup
         var config = InstallerOptions.Config;
         if (config.Autostart is { } autostart)
         {
-            yield return MatSetupOption.Autostart("Im Infobereich, ohne Fenster – damit der Ordner immer aktuell ist") with { IsOn = autostart.Default };
+            yield return MatSetupOption.Autostart(T("Im Infobereich, ohne Fenster – damit der Ordner immer aktuell ist", "In the notification area, without a window – so the folder is always up to date")) with { IsOn = autostart.Default };
         }
 
         if (config.MinimizeToTray is { } tray)
@@ -128,12 +132,12 @@ internal static class MatDriveSetup
 
         if (config.DesktopShortcut is { } shortcut)
         {
-            yield return MatSetupOption.DesktopShortcut("Ein Startmenü-Eintrag wird immer angelegt") with { IsOn = shortcut.Default };
+            yield return MatSetupOption.DesktopShortcut(T("Ein Startmenü-Eintrag wird immer angelegt", "A Start menu entry is always created")) with { IsOn = shortcut.Default };
         }
 
         if (config.AutomaticUpdates is { } updates)
         {
-            yield return MatSetupOption.AutomaticUpdates("Neue Versionen ohne Rückfrage, MatDrive startet danach neu") with { IsOn = updates.Default };
+            yield return MatSetupOption.AutomaticUpdates(T("Neue Versionen ohne Rückfrage, MatDrive startet danach neu", "New versions without asking, MatDrive restarts afterwards")) with { IsOn = updates.Default };
         }
 
         // MatDrive opens no files: installer.json offers no file types, so there is no switch for them.
@@ -165,5 +169,7 @@ internal static class MatDriveSetup
     }
 
     private static string UninstalledText(bool deleteData) =>
-        deleteData ? "Programm und Daten wurden entfernt. Dein MatDrive-Ordner bleibt erhalten." : "Das Programm wurde entfernt. Dein MatDrive-Ordner und deine Daten bleiben erhalten.";
+        deleteData
+            ? T("Programm und Daten wurden entfernt. Dein MatDrive-Ordner bleibt erhalten.", "The program and the data were removed. Your MatDrive folder stays.")
+            : T("Das Programm wurde entfernt. Dein MatDrive-Ordner und deine Daten bleiben erhalten.", "The program was removed. Your MatDrive folder and your data stay.");
 }

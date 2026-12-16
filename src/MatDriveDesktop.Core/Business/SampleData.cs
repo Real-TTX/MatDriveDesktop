@@ -84,10 +84,11 @@ public static class SampleData
         var status = new SyncStatus(SyncState.UpToDate, AppFiles.IdleMessage) { LastSync = now.AddMinutes(-1), UsedBytes = 3_650_000_000, QuotaBytes = 10_737_418_240 };
         IReadOnlyList<ActivityEntry> activity =
         [
-            new(now.AddMinutes(-4), ActivityKind.Uploaded, "Angebot Küche.docx", "In der App geändert – hochgeladen"),
+            new(now.AddMinutes(-4), ActivityKind.Uploaded, "Angebot Küche.docx", T("In der App geändert – hochgeladen", "Changed in the app – uploaded")),
             new(now.AddMinutes(-19), ActivityKind.Conflict, "Notizen (Konflikt von ANNA-PC 2026-11-30 1413).docx",
-                "Auf dem Server inzwischen geändert – deine Fassung heißt „Notizen (Konflikt von ANNA-PC 2026-11-30 1413).docx“"),
-            new(now.AddHours(-1), ActivityKind.Uploaded, "Grundriss EG.pdf", "Hochgeladen"),
+                F("Auf dem Server inzwischen geändert – deine Fassung heißt „{0}“", "Changed on the server meanwhile – your version is called “{0}”",
+                    "Notizen (Konflikt von ANNA-PC 2026-11-30 1413).docx")),
+            new(now.AddHours(-1), ActivityKind.Uploaded, "Grundriss EG.pdf", T("Hochgeladen", "Uploaded")),
         ];
         return new SampleView(status, activity, Folders) { Sizes = Sizes(), Drive = Drive };
     }
@@ -96,7 +97,7 @@ public static class SampleData
     {
         var now = AppClock.Now;
         var status = syncing
-            ? new SyncStatus(SyncState.Syncing, "Synchronisiere 3 Elemente …")
+            ? new SyncStatus(SyncState.Syncing, T("Synchronisiere 3 Elemente …", "Syncing 3 items …"))
             {
                 Pending = 3,
                 Transfers =
@@ -105,10 +106,10 @@ public static class SampleData
                     new TransferProgress("Fotos/Urlaub/IMG_4711.jpg", TransferDirection.Upload, 6_300_000, 1_900_000),
                 ],
             }
-            : new SyncStatus(SyncState.UpToDate, "Aktuell");
+            : new SyncStatus(SyncState.UpToDate, T("Aktuell", "Up to date"));
         if (massDelete is not null)
         {
-            status = new SyncStatus(SyncState.Error, $"{massDelete.Total} Dateien sollen gelöscht werden – bitte bestätigen") { MassDelete = massDelete };
+            status = new SyncStatus(SyncState.Error, F("{0} Dateien sollen gelöscht werden – bitte bestätigen", "{0} files are about to be deleted – please confirm", massDelete.Total)) { MassDelete = massDelete };
         }
 
         if (setupRequired)
@@ -119,14 +120,15 @@ public static class SampleData
         status = status with { LastSync = now.AddMinutes(-2), UsedBytes = 3_650_000_000, QuotaBytes = 10_737_418_240 };
         IReadOnlyList<ActivityEntry> activity =
         [
-            new(now.AddMinutes(-1), ActivityKind.Downloaded, "Projekte/Umbau 2026/Angebot Küche.pdf", "Heruntergeladen (412 KB)"),
-            new(now.AddMinutes(-3), ActivityKind.Uploaded, "Rechnungen/2026/Strom Dezember.pdf", "Neue Fassung hochgeladen (88 KB)"),
+            new(now.AddMinutes(-1), ActivityKind.Downloaded, "Projekte/Umbau 2026/Angebot Küche.pdf", T("Heruntergeladen (412 KB)", "Downloaded (412 KB)")),
+            new(now.AddMinutes(-3), ActivityKind.Uploaded, "Rechnungen/2026/Strom Dezember.pdf", T("Neue Fassung hochgeladen (88 KB)", "New version uploaded (88 KB)")),
             new(now.AddMinutes(-8), ActivityKind.Conflict, "Projekte/Notizen (Konflikt von ANNA-PC 2026-11-30 1424).docx",
-                "Beide geändert – deine Fassung heißt jetzt „Notizen (Konflikt von ANNA-PC 2026-11-30 1424).docx“."),
-            new(now.AddMinutes(-12), ActivityKind.Moved, "Fotos/Urlaub/Strand.jpg", "Verschoben (von Fotos/Strand.jpg)"),
-            new(now.AddMinutes(-25), ActivityKind.Error, "Projekte/Plan: Version 2.txt", "Der Name enthält ein Zeichen, das nicht erlaubt ist (< > : \" / \\ | ? *)."),
-            new(now.AddMinutes(-41), ActivityKind.DeletedThere, "Fotos/Unscharf.jpg", "Auf dem Server entfernt – hier im Papierkorb."),
-            new(now.AddHours(-2), ActivityKind.Created, "Rechnungen/2026/Internet November.pdf", "Hochgeladen (64 KB)"),
+                F("Beide geändert – deine Fassung heißt jetzt „{0}“.", "Both changed – your version is now called “{0}”.", "Notizen (Konflikt von ANNA-PC 2026-11-30 1424).docx")),
+            new(now.AddMinutes(-12), ActivityKind.Moved, "Fotos/Urlaub/Strand.jpg", F("Verschoben (von {0})", "Moved (from {0})", "Fotos/Strand.jpg")),
+            new(now.AddMinutes(-25), ActivityKind.Error, "Projekte/Plan: Version 2.txt", T("Der Name enthält ein Zeichen, das nicht erlaubt ist (< > : \" / \\ | ? *).",
+                "The name contains a character that isn’t allowed (< > : \" / \\ | ? *).")),
+            new(now.AddMinutes(-41), ActivityKind.DeletedThere, "Fotos/Unscharf.jpg", T("Auf dem Server entfernt – hier im Papierkorb.", "Removed on the server – in the trash here.")),
+            new(now.AddHours(-2), ActivityKind.Created, "Rechnungen/2026/Internet November.pdf", T("Hochgeladen (64 KB)", "Uploaded (64 KB)")),
         ];
         return new SampleView(status with { ErrorCount = massDelete is null ? 1 : 0 }, activity, Folders) { Sizes = Sizes(), Drive = Drive };
     }

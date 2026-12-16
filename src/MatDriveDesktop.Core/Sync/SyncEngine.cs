@@ -91,7 +91,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
     private CancellationTokenSource? _passCancel;
     private Task? _loop;
     private Task? _waiter;
-    private SyncStatus _status = new(SyncState.Starting, "Startet …");
+    private SyncStatus _status = new(SyncState.Starting, T("Startet …", "Starting …"));
     private bool _paused;
     private bool? _feedSupported;
     private DateTimeOffset _lastList = DateTimeOffset.MinValue;
@@ -227,7 +227,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
         if (paused)
         {
             _passCancel?.Cancel();
-            SetStatus(new SyncStatus(SyncState.Paused, "Pausiert") { LastSync = _lastSync, UsedBytes = _quota?.UsedBytes, QuotaBytes = _quota?.QuotaBytes });
+            SetStatus(new SyncStatus(SyncState.Paused, T("Pausiert", "Paused")) { LastSync = _lastSync, UsedBytes = _quota?.UsedBytes, QuotaBytes = _quota?.QuotaBytes });
         }
         else
         {
@@ -258,7 +258,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
             _massDelete = null;
         }
 
-        AddActivity(ActivityKind.Info, "", delete ? "Löschen bestätigt." : "Gelöschte Dateien werden wiederhergestellt.");
+        AddActivity(ActivityKind.Info, "", delete ? T("Löschen bestätigt.", "Deletion confirmed.") : T("Gelöschte Dateien werden wiederhergestellt.", "Deleted files are being restored."));
         Kick();
     }
 
@@ -451,7 +451,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
             }
             catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or TimeoutException)
             {
-                SetStatus(new SyncStatus(SyncState.Offline, "Offline – der Server ist nicht erreichbar") { LastSync = _lastSync });
+                SetStatus(new SyncStatus(SyncState.Offline, T("Offline – der Server ist nicht erreichbar", "Offline – the server can’t be reached")) { LastSync = _lastSync });
                 Log.Warning($"Sync pass failed: {exception.Message}; again in {backoff.TotalSeconds:0} s");
                 _debounce.Change(backoff, Timeout.InfiniteTimeSpan);
                 backoff = Min(backoff * 2, TimeSpan.FromSeconds(60));
@@ -460,7 +460,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
                                                   or Microsoft.Data.Sqlite.SqliteException or System.Text.Json.JsonException)
             {
                 Log.Error("Sync pass failed", exception);
-                SetStatus(new SyncStatus(SyncState.Error, $"Fehler: {exception.Message}") { LastSync = _lastSync });
+                SetStatus(new SyncStatus(SyncState.Error, F("Fehler: {0}", "Error: {0}", exception.Message)) { LastSync = _lastSync });
                 AddActivity(ActivityKind.Error, "", exception.Message);
                 _debounce.Change(backoff, Timeout.InfiniteTimeSpan);
                 backoff = Min(backoff * 2, TimeSpan.FromSeconds(60));
@@ -528,8 +528,8 @@ public sealed partial class SyncEngine : IAsyncDisposable
         }
         catch (DriveApiException exception) when (exception.IsUnauthorized)
         {
-            SetStatus(new SyncStatus(SyncState.SignedOut, "Anmeldung abgelaufen – bitte neu anmelden"));
-            AddActivity(ActivityKind.Error, "", "Die Anmeldung ist abgelaufen.");
+            SetStatus(new SyncStatus(SyncState.SignedOut, T("Anmeldung abgelaufen – bitte neu anmelden", "Sign-in expired – please sign in again")));
+            AddActivity(ActivityKind.Error, "", T("Die Anmeldung ist abgelaufen.", "Your sign-in has expired."));
             SignedOut?.Invoke(this, EventArgs.Empty);
             return true;
         }

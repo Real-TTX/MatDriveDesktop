@@ -48,7 +48,7 @@ public static class AccountService
     {
         if (string.IsNullOrWhiteSpace(serverUrl))
         {
-            throw new BusinessException("Bitte die Adresse des Servers angeben.", nameof(AccountSettings.ServerUrl));
+            throw new BusinessException(T("Bitte die Adresse des Servers angeben.", "Please enter the server’s address."), nameof(AccountSettings.ServerUrl));
         }
 
         try
@@ -57,7 +57,8 @@ public static class AccountService
         }
         catch (UriFormatException)
         {
-            throw new BusinessException("Das ist keine gültige Adresse (z. B. https://matcloud.info oder https://drive.example.com).", nameof(AccountSettings.ServerUrl));
+            throw new BusinessException(T("Das ist keine gültige Adresse (z. B. https://matcloud.info oder https://drive.example.com).",
+                "That isn’t a valid address (e.g. https://matcloud.info or https://drive.example.com)."), nameof(AccountSettings.ServerUrl));
         }
     }
 
@@ -86,10 +87,10 @@ public static class AccountService
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
-            throw new BusinessException($"Unter {url} antwortet kein Server ({exception.Message}).", nameof(AccountSettings.ServerUrl));
+            throw new BusinessException(F("Unter {0} antwortet kein Server ({1}).", "No server answers at {0} ({1}).", url, exception.Message), nameof(AccountSettings.ServerUrl));
         }
 
-        throw new BusinessException($"Unter {url} antwortet weder eine MatCloud noch ein MatDrive.", nameof(AccountSettings.ServerUrl));
+        throw new BusinessException(F("Unter {0} antwortet weder eine MatCloud noch ein MatDrive.", "Neither a MatCloud nor a MatDrive answers at {0}.", url), nameof(AccountSettings.ServerUrl));
     }
 
     /// <summary>
@@ -117,7 +118,8 @@ public static class AccountService
 
             if (!probe.HasBrowserSignIn)
             {
-                throw new BusinessException("Dieser MatDrive kennt die Anmeldung im Browser noch nicht – bitte mit E-Mail und App-Passwort anmelden.",
+                throw new BusinessException(T("Dieser MatDrive kennt die Anmeldung im Browser noch nicht – bitte mit E-Mail und App-Passwort anmelden.",
+                    "This MatDrive doesn’t support signing in in the browser yet – please sign in with your e-mail and an app password."),
                     nameof(AccountSettings.ServerUrl));
             }
 
@@ -137,11 +139,11 @@ public static class AccountService
                 }
                 catch (DriveApiException exception) when ((int)exception.Status == 410)
                 {
-                    throw new BusinessException("Der Code ist abgelaufen – bitte noch einmal anmelden.");
+                    throw new BusinessException(T("Der Code ist abgelaufen – bitte noch einmal anmelden.", "The code has expired – please sign in again."));
                 }
                 catch (DriveApiException exception) when ((int)exception.Status == 403)
                 {
-                    throw new BusinessException("Die Anmeldung wurde im Browser abgelehnt.");
+                    throw new BusinessException(T("Die Anmeldung wurde im Browser abgelehnt.", "The sign-in was declined in the browser."));
                 }
 
                 if (poll.Status == "done" && poll.Email is { Length: > 0 } email && poll.AppPassword is { Length: > 0 } password)
@@ -152,7 +154,7 @@ public static class AccountService
 
                 if (DateTimeOffset.UtcNow > until)
                 {
-                    throw new BusinessException("Der Code ist abgelaufen – bitte noch einmal anmelden.");
+                    throw new BusinessException(T("Der Code ist abgelaufen – bitte noch einmal anmelden.", "The code has expired – please sign in again."));
                 }
             }
         }
@@ -166,7 +168,7 @@ public static class AccountService
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
-            throw new BusinessException($"Der Server unter {probe.Url} ist nicht erreichbar ({exception.Message}).", nameof(AccountSettings.ServerUrl));
+            throw new BusinessException(F("Der Server unter {0} ist nicht erreichbar ({1}).", "The server at {0} can’t be reached ({1}).", probe.Url, exception.Message), nameof(AccountSettings.ServerUrl));
         }
         catch (DriveApiException exception)
         {
@@ -182,12 +184,12 @@ public static class AccountService
         var url = NormalizeServerUrl(serverUrl);
         if (string.IsNullOrWhiteSpace(email))
         {
-            throw new BusinessException("Bitte die E-Mail-Adresse angeben.", nameof(AccountSettings.UserName));
+            throw new BusinessException(T("Bitte die E-Mail-Adresse angeben.", "Please enter the e-mail address."), nameof(AccountSettings.UserName));
         }
 
         if (string.IsNullOrWhiteSpace(appPassword))
         {
-            throw new BusinessException("Bitte das App-Passwort angeben.", "AppPassword");
+            throw new BusinessException(T("Bitte das App-Passwort angeben.", "Please enter the app password."), "AppPassword");
         }
 
         deviceName = CheckDeviceName(deviceName);
@@ -198,7 +200,7 @@ public static class AccountService
         }
         catch (DriveApiException exception) when (exception.IsUnauthorized)
         {
-            throw new BusinessException("E-Mail-Adresse oder App-Passwort stimmen nicht.", "AppPassword");
+            throw new BusinessException(T("E-Mail-Adresse oder App-Passwort stimmen nicht.", "The e-mail address or app password is wrong."), "AppPassword");
         }
         catch (DriveApiException exception)
         {
@@ -206,7 +208,7 @@ public static class AccountService
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
-            throw new BusinessException($"Der Server unter {url} ist nicht erreichbar ({exception.Message}).", nameof(AccountSettings.ServerUrl));
+            throw new BusinessException(F("Der Server unter {0} ist nicht erreichbar ({1}).", "The server at {0} can’t be reached ({1}).", url, exception.Message), nameof(AccountSettings.ServerUrl));
         }
 
         await CompleteAsync(ServerKind.MatDrive, url, email.Trim(), email.Trim(), deviceName, 0, appPassword.Trim());
@@ -371,7 +373,7 @@ public static class AccountService
         deviceName = string.IsNullOrWhiteSpace(deviceName) ? AppInfo.MachineName : deviceName.Trim();
         if (deviceName.Length > CloudContract.MaxDeviceNameLength)
         {
-            throw new BusinessException($"Der Gerätename ist zu lang (höchstens {CloudContract.MaxDeviceNameLength} Zeichen).", nameof(AccountSettings.DeviceName));
+            throw new BusinessException(F("Der Gerätename ist zu lang (höchstens {0} Zeichen).", "The device name is too long (at most {0} characters).", CloudContract.MaxDeviceNameLength), nameof(AccountSettings.DeviceName));
         }
 
         return deviceName;

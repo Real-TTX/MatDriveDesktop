@@ -49,19 +49,19 @@ public sealed class FilesPage : UserControl, IDrivePage
     /// <summary>The format of rows dragged inside the app (the account and the ids).</summary>
     public static readonly DataFormat<string> RowsFormat = DataFormat.CreateStringApplicationFormat("matdrive-rows");
 
-    private static readonly string[] Views = ["Meine Ablage", "Zuletzt", "Mit Stern", "Papierkorb"];
+    private static string[] Views => [T("Meine Ablage", "My Drive"), T("Zuletzt", "Recent"), T("Mit Stern", "Starred"), T("Papierkorb", "Trash")];
 
     /// <summary>The order by the headers (and the right-click menu's "Sortieren nach"); the toolbar has no sort of its own.</summary>
-    private static readonly (string Text, FileSortColumn Column)[] SortColumns = [("Name", FileSortColumn.Name), ("Geändert", FileSortColumn.Modified), ("Größe", FileSortColumn.Size)];
+    private static (string Text, FileSortColumn Column)[] SortColumns => [("Name", FileSortColumn.Name), (T("Geändert", "Modified"), FileSortColumn.Modified), (T("Größe", "Size"), FileSortColumn.Size)];
 
     /// <summary>The rows being dragged out of a page of this app (an internal drop reads them; null when no drag is on).</summary>
     private static IReadOnlyList<DriveItem>? _draggedItems;
 
-    private readonly ListToolbar _toolbar = new("Ganzen Drive durchsuchen", Views, oneLine: true);
+    private readonly ListToolbar _toolbar = new(T("Ganzen Drive durchsuchen", "Search the whole drive"), Views, oneLine: true);
     private readonly StackPanel _crumbs = new() { Orientation = Orientation.Horizontal, Spacing = 2, MinHeight = 30, VerticalAlignment = VerticalAlignment.Center };
     private readonly InfoBar _message = new();
     private readonly Snackbar _snackbar = new();
-    private readonly FileList _list = new("Dateien");
+    private readonly FileList _list = new(T("Dateien", "Files"));
     private readonly UploadStrip _upload = new();
     private readonly TextBlock _count = new();
     private readonly TextBlock _intro;
@@ -96,24 +96,24 @@ public sealed class FilesPage : UserControl, IDrivePage
     {
         this.Use(BackgroundProperty, "Mat.Surface");
         Focusable = true;
-        OpenButton = PageLayout.Primary("external", "Öffnen");
-        UploadButton = PageLayout.Button("upload", "Hochladen");
-        NewFolderButton = PageLayout.Button("plus", "Neuer Ordner");
-        ShareButton = PageLayout.Button("share", "Freigeben …");
-        CopyLinkButton = PageLayout.Button("link", "Link kopieren");
-        VersionsButton = PageLayout.Button("clock", "Versionen …");
-        MoreButton = PageLayout.Button("more-horizontal", "Mehr");
-        TrashButton = PageLayout.Delete("In den Papierkorb");
-        RestoreButton = PageLayout.Primary("restore", "Wiederherstellen");
-        DeleteForeverButton = PageLayout.Delete("Endgültig löschen");
-        RefreshButton = IconButton("refresh", "Aktualisieren", "Aktualisieren (F5)");
-        BackButton = IconButton("chevron-left", "Zurück", "Zurück (Alt+←)");
-        ForwardButton = IconButton("chevron-right", "Vor", "Vor (Alt+→)");
-        UpButton = IconButton("arrow-up", "Übergeordneter Ordner", "Übergeordneter Ordner (Rücktaste)");
+        OpenButton = PageLayout.Primary("external", T("Öffnen", "Open"));
+        UploadButton = PageLayout.Button("upload", T("Hochladen", "Upload"));
+        NewFolderButton = PageLayout.Button("plus", T("Neuer Ordner", "New folder"));
+        ShareButton = PageLayout.Button("share", T("Freigeben …", "Share …"));
+        CopyLinkButton = PageLayout.Button("link", T("Link kopieren", "Copy link"));
+        VersionsButton = PageLayout.Button("clock", T("Versionen …", "Versions …"));
+        MoreButton = PageLayout.Button("more-horizontal", T("Mehr", "More"));
+        TrashButton = PageLayout.Delete(T("In den Papierkorb", "Move to trash"));
+        RestoreButton = PageLayout.Primary("restore", T("Wiederherstellen", "Restore"));
+        DeleteForeverButton = PageLayout.Delete(T("Endgültig löschen", "Delete permanently"));
+        RefreshButton = IconButton("refresh", T("Aktualisieren", "Refresh"), T("Aktualisieren (F5)", "Refresh (F5)"));
+        BackButton = IconButton("chevron-left", T("Zurück", "Back"), T("Zurück (Alt+←)", "Back (Alt+←)"));
+        ForwardButton = IconButton("chevron-right", T("Vor", "Forward"), T("Vor (Alt+→)", "Forward (Alt+→)"));
+        UpButton = IconButton("arrow-up", T("Übergeordneter Ordner", "Parent folder"), T("Übergeordneter Ordner (Rücktaste)", "Parent folder (Backspace)"));
         if (_toolbar.Filter is { } view)
         {
-            Avalonia.Automation.AutomationProperties.SetName(view, "Ansicht");
-            ToolTip.SetTip(view, "Ansicht");
+            Avalonia.Automation.AutomationProperties.SetName(view, T("Ansicht", "View"));
+            ToolTip.SetTip(view, T("Ansicht", "View"));
         }
 
         OpenButton.Click += (_, _) => Run(OpenSelectedAsync);
@@ -201,7 +201,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         RefreshButton.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(RefreshButton, 4);
         top.Children.Add(RefreshButton);
-        var layout = PageLayout.List("Dateien", IntroText(), _toolbar, _message, tableHost, actions, _count, top);
+        var layout = PageLayout.List(T("Dateien", "Files"), IntroText(), _toolbar, _message, tableHost, actions, _count, top);
         _intro = layout.Children.OfType<TextBlock>().ElementAt(1);
 
         _ghost.Use(Border.BackgroundProperty, "Mat.Accent").Use(Border.CornerRadiusProperty, "Mat.RadiusPill");
@@ -390,8 +390,8 @@ public sealed class FilesPage : UserControl, IDrivePage
             ShowItems([], new Dictionary<long, LocalState>());
             _list.EmptyIcon = null;
             _list.EmptyText = AccountService.IsSignedIn
-                ? "Erst die Einrichtung abschließen – dann stehen hier die Dateien deines Drives."
-                : "Nach der Anmeldung stehen hier die Dateien deines Drives: öffnen, hochladen, teilen, alte Versionen.";
+                ? T("Erst die Einrichtung abschließen – dann stehen hier die Dateien deines Drives.", "Finish the setup first – then the files of your drive appear here.")
+                : T("Nach der Anmeldung stehen hier die Dateien deines Drives: öffnen, hochladen, teilen, alte Versionen.", "Once you sign in, the files of your drive appear here: open, upload, share, old versions.");
             HideMessages();
             ShowCrumbs(view, search);
             UpdateActions();
@@ -412,7 +412,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         {
             ShowItems([], new Dictionary<long, LocalState>());
             _list.EmptyIcon = null;
-            _list.EmptyText = "Lädt …";
+            _list.EmptyText = T("Lädt …", "Loading …");
             ShowCrumbs(view, search, loading: true);
             UpdateActions();
         }
@@ -589,8 +589,8 @@ public sealed class FilesPage : UserControl, IDrivePage
     /// <summary>"3 Ordner, 1.500 Dateien" (what there is none of is left out, so the toolbar keeps its line).</summary>
     private static string CountText(int folders, int files) => string.Join(", ", new[]
     {
-        folders > 0 ? $"{Ui.FormatCount(folders)} Ordner" : "",
-        files > 0 ? (files == 1 ? "1 Datei" : $"{Ui.FormatCount(files)} Dateien") : "",
+        folders > 0 ? (folders == 1 ? T("1 Ordner", "1 folder") : F("{0} Ordner", "{0} folders", Ui.FormatCount(folders))) : "",
+        files > 0 ? (files == 1 ? T("1 Datei", "1 file") : F("{0} Dateien", "{0} files", Ui.FormatCount(files))) : "",
     }.Where(part => part.Length > 0));
 
     private Dictionary<long, int> _orderOfServer = [];
@@ -678,17 +678,19 @@ public sealed class FilesPage : UserControl, IDrivePage
     private string _lastSearch = "";
 
     private string IntroText() => SyncService.IsAppOnly
-        ? "Dein Drive auf dem Server – MatDrive ist nur in der App, also öffnest, lädst hoch und teilst du hier. Was du in einer geöffneten Datei speicherst, geht gleich hoch. Ziehe Dateien hierher, um sie hochzuladen – oder Zeilen auf einen Ordner, um sie zu verschieben."
-        : "Dein Drive auf dem Server, auch was nicht auf diesem Computer liegt: öffnen, hochladen, teilen, alte Versionen. Ziehe Dateien hierher, um sie hochzuladen – oder Zeilen auf einen Ordner, um sie zu verschieben.";
+        ? T("Dein Drive auf dem Server – MatDrive ist nur in der App, also öffnest, lädst hoch und teilst du hier. Was du in einer geöffneten Datei speicherst, geht gleich hoch. Ziehe Dateien hierher, um sie hochzuladen – oder Zeilen auf einen Ordner, um sie zu verschieben.",
+            "Your drive on the server – MatDrive is only in the app, so you open, upload and share here. What you save in an open file goes up right away. Drag files here to upload them – or rows onto a folder to move them.")
+        : T("Dein Drive auf dem Server, auch was nicht auf diesem Computer liegt: öffnen, hochladen, teilen, alte Versionen. Ziehe Dateien hierher, um sie hochzuladen – oder Zeilen auf einen Ordner, um sie zu verschieben.",
+            "Your drive on the server, also what is not on this computer: open, upload, share, old versions. Drag files here to upload them – or rows onto a folder to move them.");
 
     private static string EmptyText(int view, string search) => search.Length > 0
-        ? $"Nichts gefunden für „{search}“."
+        ? F("Nichts gefunden für „{0}“.", "Nothing found for “{0}”.", search)
         : view switch
         {
-            RecentView => "Noch nichts geöffnet oder gespeichert.",
-            StarredView => "Noch nichts mit Stern. „Stern“ (unter „Mehr“) markiert, was du oft brauchst.",
-            TrashView => "Der Papierkorb ist leer. Gelöschtes bleibt hier 30 Tage, dann löscht der Server es endgültig.",
-            _ => "Dieser Ordner ist leer. Ziehe Dateien oder Ordner hierher – oder nutze „Hochladen“.",
+            RecentView => T("Noch nichts geöffnet oder gespeichert.", "Nothing opened or saved yet."),
+            StarredView => T("Noch nichts mit Stern. „Stern“ (unter „Mehr“) markiert, was du oft brauchst.", "Nothing starred yet. “Star” (under “More”) marks what you need often."),
+            TrashView => T("Der Papierkorb ist leer. Gelöschtes bleibt hier 30 Tage, dann löscht der Server es endgültig.", "The trash is empty. Deleted items stay here for 30 days, then the server deletes them permanently."),
+            _ => T("Dieser Ordner ist leer. Ziehe Dateien oder Ordner hierher – oder nutze „Hochladen“.", "This folder is empty. Drag files or folders here – or use “Upload”."),
         };
 
     private void ShowCrumbs(int view, string search, bool loading = false)
@@ -699,14 +701,14 @@ public sealed class FilesPage : UserControl, IDrivePage
         UpButton.IsEnabled = view == DriveView && search.Length == 0 && _path.Count > 0 && !loading;
         if (search.Length > 0 || view != DriveView)
         {
-            var title = search.Length > 0 ? $"Suche nach „{search}“ im ganzen Drive" : Views[view];
+            var title = search.Length > 0 ? F("Suche nach „{0}“ im ganzen Drive", "Search for “{0}” in the whole drive", search) : Views[view];
             _crumbs.Children.Add(new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0) });
             return;
         }
 
         // a folder not fetched yet: its path is not known – the top and "…"
         IReadOnlyList<DriveCrumb> path = loading && _folderId is not null && (_path.Count == 0 || _path[^1].Id != _folderId) ? [] : _path;
-        var crumbs = new List<(long? Id, string Name)> { (null, "Meine Ablage") };
+        var crumbs = new List<(long? Id, string Name)> { (null, T("Meine Ablage", "My Drive")) };
         crumbs.AddRange(path.Select(c => ((long?)c.Id, c.Name)));
         for (var index = 0; index < crumbs.Count; index++)
         {
@@ -761,8 +763,8 @@ public sealed class FilesPage : UserControl, IDrivePage
         {
             return
             [
-                ("Wiederherstellen", "restore", available, RestoreAsync),
-                ("Endgültig löschen …", "trash", available, DeleteForeverAsync),
+                (T("Wiederherstellen", "Restore"), "restore", available, RestoreAsync),
+                (T("Endgültig löschen …", "Delete permanently …"), "trash", available, DeleteForeverAsync),
             ];
         }
 
@@ -770,30 +772,30 @@ public sealed class FilesPage : UserControl, IDrivePage
         var entries = new List<(string, string, bool, Func<Task>)>();
         if (all)
         {
-            entries.Add(("Öffnen", "external", available && single is not null, OpenSelectedAsync));
-            entries.Add(("Freigeben …", "share", available && single is not null, ShareAsync));
-            entries.Add(("Link kopieren", "link", available && single is not null, CopyLinkAsync));
-            entries.Add(("Versionen …", "clock", available && single is { Item.Kind: DriveItemKind.File }, VersionsAsync));
+            entries.Add((T("Öffnen", "Open"), "external", available && single is not null, OpenSelectedAsync));
+            entries.Add((T("Freigeben …", "Share …"), "share", available && single is not null, ShareAsync));
+            entries.Add((T("Link kopieren", "Copy link"), "link", available && single is not null, CopyLinkAsync));
+            entries.Add((T("Versionen …", "Versions …"), "clock", available && single is { Item.Kind: DriveItemKind.File }, VersionsAsync));
         }
 
-        entries.Add(("Herunterladen …", "download", available && single is { Item.Kind: DriveItemKind.File }, DownloadAsync));
-        entries.Add(("Umbenennen", "edit", available && single is not null, RenameAsync));
-        entries.Add(("Verschieben …", "arrow-right", available, MoveAsync));
+        entries.Add((T("Herunterladen …", "Download …"), "download", available && single is { Item.Kind: DriveItemKind.File }, DownloadAsync));
+        entries.Add((T("Umbenennen", "Rename"), "edit", available && single is not null, RenameAsync));
+        entries.Add((T("Verschieben …", "Move …"), "arrow-right", available, MoveAsync));
         if (all && InFolder)
         {
-            entries.Add(("Ausschneiden", "cut", available, CutAsync));
+            entries.Add((T("Ausschneiden", "Cut"), "cut", available, CutAsync));
         }
 
-        entries.Add((allStarred ? "Stern entfernen" : "Stern", "star", available, ToggleStarAsync));
+        entries.Add((allStarred ? T("Stern entfernen", "Remove star") : T("Stern", "Star"), "star", available, ToggleStarAsync));
         if (!SyncService.IsAppOnly && !SyncService.IsFileProvider || single?.Local.FullPath is not null)
         {
-            entries.Add(("Im Ordner zeigen", "folder-open", available && single?.Local is { Presence: LocalPresence.Here or LocalPresence.OnlineOnly }, RevealAsync));
+            entries.Add((T("Im Ordner zeigen", "Show in folder"), "folder-open", available && single?.Local is { Presence: LocalPresence.Here or LocalPresence.OnlineOnly }, RevealAsync));
         }
 
-        entries.Add(("Im Browser öffnen", "globe", available && single is not null, OpenWebAsync));
+        entries.Add((T("Im Browser öffnen", "Open in browser"), "globe", available && single is not null, OpenWebAsync));
         if (all)
         {
-            entries.Add(("In den Papierkorb …", "trash", available, TrashAsync));
+            entries.Add((T("In den Papierkorb …", "Move to trash …"), "trash", available, TrashAsync));
         }
 
         return entries;
@@ -829,7 +831,7 @@ public sealed class FilesPage : UserControl, IDrivePage
     {
         if (_cut.Count > 0 && InFolder)
         {
-            var paste = new MenuItem { Header = $"Einfügen ({Texts.Count(_cut.Count, "Element", "Elemente")})", Icon = new MatIcon { Icon = "paste", Size = 16 } };
+            var paste = new MenuItem { Header = F("Einfügen ({0})", "Paste ({0})", Texts.Count(_cut.Count, "Element", "Elemente", "item", "items")), Icon = new MatIcon { Icon = "paste", Size = 16 } };
             paste.Click += (_, _) => Run(PasteAsync);
             menu.Items.Add(paste);
         }
@@ -840,14 +842,14 @@ public sealed class FilesPage : UserControl, IDrivePage
         }
 
         // the order of the headers (the toolbar has none): the chosen column ticked, a second choice turns the direction as a click on its header does
-        var sort = new MenuItem { Header = "Sortieren nach", Icon = new MatIcon { Icon = "sort", Size = 16 } };
+        var sort = new MenuItem { Header = T("Sortieren nach", "Sort by"), Icon = new MatIcon { Icon = "sort", Size = 16 } };
         var shown = EffectiveSort;
         foreach (var (text, column) in SortColumns)
         {
             var current = !shown.ServerOrder && shown.Column == column;
             var item = new MenuItem
             {
-                Header = current ? $"{text} ({(shown.Descending ? "absteigend" : "aufsteigend")})" : text,
+                Header = current ? $"{text} ({(shown.Descending ? T("absteigend", "descending") : T("aufsteigend", "ascending"))})" : text,
                 Icon = current ? new MatIcon { Icon = "check", Size = 16 } : null,
             };
             item.Click += (_, _) => SortBy(_sort.Click(column));
@@ -995,7 +997,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         {
             if (row.Item.IsTrashed)
             {
-                Notify("Ein Ordner im Papierkorb lässt sich erst nach dem Wiederherstellen öffnen.", InfoSeverity.Info);
+                Notify(T("Ein Ordner im Papierkorb lässt sich erst nach dem Wiederherstellen öffnen.", "A folder in the trash can only be opened after you restore it."), InfoSeverity.Info);
                 return;
             }
 
@@ -1003,26 +1005,26 @@ public sealed class FilesPage : UserControl, IDrivePage
             return;
         }
 
-        Notify($"„{row.Item.Name}“ wird geöffnet …", InfoSeverity.Info);
+        Notify(F("„{0}“ wird geöffnet …", "Opening “{0}” …", row.Item.Name), InfoSeverity.Info);
         var opened = await FilesService.OpenAsync(row.Item);
         Ui.OpenExternal(opened.Path);
         if (opened.IsOffline)
         {
-            Notify($"Keine Verbindung – „{row.Item.Name}“ ist die letzte Fassung auf diesem Computer. Was du speicherst, geht hoch, sobald der Server wieder da ist.", InfoSeverity.Warning);
+            Notify(F("Keine Verbindung – „{0}“ ist die letzte Fassung auf diesem Computer. Was du speicherst, geht hoch, sobald der Server wieder da ist.", "No connection – “{0}” is the last version on this computer. What you save goes up as soon as the server is back.", row.Item.Name), InfoSeverity.Warning);
         }
         else if (opened.IsLocal)
         {
-            Notify($"„{row.Item.Name}“ ist geöffnet (aus dem MatDrive-Ordner).", InfoSeverity.Success);
+            Notify(F("„{0}“ ist geöffnet (aus dem MatDrive-Ordner).", "“{0}” is open (from the MatDrive folder).", row.Item.Name), InfoSeverity.Success);
         }
         else
         {
-            Notify($"„{row.Item.Name}“ ist geöffnet. Was du darin speicherst, lädt MatDrive gleich hoch.", InfoSeverity.Success);
+            Notify(F("„{0}“ ist geöffnet. Was du darin speicherst, lädt MatDrive gleich hoch.", "“{0}” is open. What you save in it, MatDrive uploads right away.", row.Item.Name), InfoSeverity.Success);
         }
     }
 
     private async Task UploadAsync()
     {
-        var files = await Ui.PickFilesAsync(this, "Dateien hochladen");
+        var files = await Ui.PickFilesAsync(this, T("Dateien hochladen", "Upload files"));
         if (files.Count > 0)
         {
             await UploadPathsAsync(files);
@@ -1034,11 +1036,11 @@ public sealed class FilesPage : UserControl, IDrivePage
     {
         if (!InFolder)
         {
-            Notify("Hochladen geht in einen Ordner von „Meine Ablage“ – wechsle dorthin.", InfoSeverity.Info);
+            Notify(T("Hochladen geht in einen Ordner von „Meine Ablage“ – wechsle dorthin.", "Uploads go into a folder of “My Drive” – switch there."), InfoSeverity.Info);
             return Task.CompletedTask;
         }
 
-        return UploadPathsAsync(paths, _folderId, _path.Count > 0 ? _path[^1].Name : "Meine Ablage");
+        return UploadPathsAsync(paths, _folderId, _path.Count > 0 ? _path[^1].Name : T("Meine Ablage", "My Drive"));
     }
 
     /// <summary>
@@ -1057,12 +1059,12 @@ public sealed class FilesPage : UserControl, IDrivePage
             var plan = await Task.Run(() => FilesService.PlanUpload(paths));
             if (plan.Files.Count == 0 && plan.Folders.Count == 0)
             {
-                Notify("Nichts zum Hochladen (nur Dateien, die MatDrive auslässt).", InfoSeverity.Info);
+                Notify(T("Nichts zum Hochladen (nur Dateien, die MatDrive auslässt).", "Nothing to upload (only files that MatDrive skips)."), InfoSeverity.Info);
                 return;
             }
 
             var cancel = _uploadCancel = new CancellationTokenSource();
-            var target = $"„{folderName}“";
+            var target = F("„{0}“", "“{0}”", folderName);
             _upload.Start(plan, folderName);
             HideMessages();
             var progress = new Progress<UploadProgress>(_upload.Report);
@@ -1078,15 +1080,17 @@ public sealed class FilesPage : UserControl, IDrivePage
             }
 
             var renamed = result.Renamed > 0
-                ? $" {Texts.Count(result.Renamed, "Datei bekam", "Dateien bekamen")} eine Nummer im Namen – der Name war dort schon vergeben (siehe Aktivität)."
+                ? " " + (result.Renamed == 1
+                    ? T("1 Datei bekam eine Nummer im Namen – der Name war dort schon vergeben (siehe Aktivität).", "1 file got a number in its name – the name was already taken there (see Activity).")
+                    : F("{0} Dateien bekamen eine Nummer im Namen – der Name war dort schon vergeben (siehe Aktivität).", "{0} files got a number in their names – the names were already taken there (see Activity).", result.Renamed))
                 : "";
             if (result.Cancelled)
             {
-                Notify($"Abgebrochen – {result.Files} von {Texts.Count(plan.Files.Count, "Datei", "Dateien")} sind in {target} hochgeladen.{renamed}", InfoSeverity.Warning);
+                Notify(F("Abgebrochen – {0} von {1} sind in {2} hochgeladen.{3}", "Cancelled – {0} of {1} are uploaded to {2}.{3}", result.Files, Texts.Count(plan.Files.Count, "Datei", "Dateien", "file", "files"), target, renamed), InfoSeverity.Warning);
             }
             else
             {
-                Notify($"{Texts.Count(result.Files, "Datei", "Dateien")} nach {target} hochgeladen.{renamed}", InfoSeverity.Success);
+                Notify(F("{0} nach {1} hochgeladen.{2}", "{0} uploaded to {1}.{2}", Texts.Count(result.Files, "Datei", "Dateien", "file", "files"), target, renamed), InfoSeverity.Success);
             }
 
             if (InFolder)
@@ -1111,9 +1115,9 @@ public sealed class FilesPage : UserControl, IDrivePage
     private async Task NewFolderAsync()
     {
         DriveItem? created = null;
-        if (await InputDialog.AskAsync(Owner, "Neuer Ordner", "Name", "Neuer Ordner", "Anlegen", async name => created = await FilesService.CreateFolderAsync(_folderId, name)))
+        if (await InputDialog.AskAsync(Owner, T("Neuer Ordner", "New folder"), "Name", T("Neuer Ordner", "New folder"), T("Anlegen", "Create"), async name => created = await FilesService.CreateFolderAsync(_folderId, name)))
         {
-            Notify($"Ordner „{created!.Name}“ angelegt.", InfoSeverity.Success);
+            Notify(F("Ordner „{0}“ angelegt.", "Folder “{0}” created.", created!.Name), InfoSeverity.Success);
             await Load();
             Select(created.Id);
         }
@@ -1124,7 +1128,7 @@ public sealed class FilesPage : UserControl, IDrivePage
     {
         if (Single is { } row && !_list.BeginRename(row))
         {
-            Notify("Die Zeile ist gerade nicht zu sehen.", InfoSeverity.Info);
+            Notify(T("Die Zeile ist gerade nicht zu sehen.", "The row is not visible right now."), InfoSeverity.Info);
         }
 
         return Task.CompletedTask;
@@ -1162,7 +1166,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         FocusList();
         if (!string.Equals(before, renamed.Name, StringComparison.Ordinal))
         {
-            Notify($"„{before}“ heißt jetzt „{renamed.Name}“.", InfoSeverity.Success);
+            Notify(F("„{0}“ heißt jetzt „{1}“.", "“{0}” is now called “{1}”.", before, renamed.Name), InfoSeverity.Success);
             await Load();
         }
     }
@@ -1184,16 +1188,18 @@ public sealed class FilesPage : UserControl, IDrivePage
         var moved = await FilesService.MoveAsync(items, targetId, targetPath);
         if (moved == 0)
         {
-            Notify($"Schon in „{targetName}“.", InfoSeverity.Info);
+            Notify(F("Schon in „{0}“.", "Already in “{0}”.", targetName), InfoSeverity.Info);
             return;
         }
 
-        var what = items.Count == 1 ? $"„{items[0].Name}“" : Texts.Count(moved, "Element", "Elemente");
+        var what = items.Count == 1 ? F("„{0}“", "“{0}”", items[0].Name) : Texts.Count(moved, "Element", "Elemente", "item", "items");
         var before = items.Where(i => i.ParentId != targetId).ToList();
-        Notify($"{what} nach „{targetName}“ verschoben.", InfoSeverity.Success, "Rückgängig", () => Run(async () =>
+        Notify(F("{0} nach „{1}“ verschoben.", "{0} moved to “{1}”.", what, targetName), InfoSeverity.Success, T("Rückgängig", "Undo"), () => Run(async () =>
         {
             var back = await FilesService.MoveBackAsync(before, targetId);
-            Notify($"Rückgängig gemacht – {Texts.Count(back, "Element ist", "Elemente sind")} wieder, wo {(back == 1 ? "es" : "sie")} war{(back == 1 ? "" : "en")}.", InfoSeverity.Success);
+            Notify(back == 1
+                ? T("Rückgängig gemacht – 1 Element ist wieder, wo es war.", "Undone – 1 item is back where it was.")
+                : F("Rückgängig gemacht – {0} Elemente sind wieder, wo sie waren.", "Undone – {0} items are back where they were.", back), InfoSeverity.Success);
             await Load();
         }));
         await Load();
@@ -1202,7 +1208,7 @@ public sealed class FilesPage : UserControl, IDrivePage
     private async Task CopyItemsAsync(IReadOnlyList<DriveItem> items, long? targetId, IReadOnlyList<DriveCrumb> targetPath, string targetName)
     {
         var copies = await FilesService.CopyAsync(items, targetId, targetPath);
-        Notify($"{(copies.Count == 1 ? $"„{copies[0].Name}“" : Texts.Count(copies.Count, "Kopie", "Kopien"))} in „{targetName}“ angelegt.", InfoSeverity.Success);
+        Notify(F("{0} in „{1}“ angelegt.", "{0} created in “{1}”.", copies.Count == 1 ? F("„{0}“", "“{0}”", copies[0].Name) : Texts.Count(copies.Count, "Kopie", "Kopien", "copy", "copies"), targetName), InfoSeverity.Success);
         await Load();
     }
 
@@ -1224,7 +1230,7 @@ public sealed class FilesPage : UserControl, IDrivePage
 
         // the system's clipboard gets the names: something copied in Explorer afterwards wins over the cut (Strg+V then uploads it)
         await Ui.CopyTextAsync(this, string.Join(Environment.NewLine, items.Select(i => i.Name)));
-        Notify($"{(items.Count == 1 ? $"„{items[0].Name}“" : Texts.Count(items.Count, "Element", "Elemente"))} ausgeschnitten – öffne den Zielordner und drücke {Ui.CommandKey.Name}+V.", InfoSeverity.Info);
+        Notify(F("{0} ausgeschnitten – öffne den Zielordner und drücke {1}+V.", "{0} cut – open the target folder and press {1}+V.", items.Count == 1 ? F("„{0}“", "“{0}”", items[0].Name) : Texts.Count(items.Count, "Element", "Elemente", "item", "items"), Ui.CommandKey.Name), InfoSeverity.Info);
     }
 
     private Task ClearCutAsync()
@@ -1250,7 +1256,7 @@ public sealed class FilesPage : UserControl, IDrivePage
 
         if (_cut.Count == 0)
         {
-            Notify($"Nichts zum Einfügen – schneide erst etwas aus ({Ui.CommandKey.Name}+X) oder kopiere Dateien im {(OperatingSystem.IsMacOS() ? "Finder" : "Explorer")}.", InfoSeverity.Info);
+            Notify(F("Nichts zum Einfügen – schneide erst etwas aus ({0}+X) oder kopiere Dateien im {1}.", "Nothing to paste – cut something first ({0}+X) or copy files in {1}.", Ui.CommandKey.Name, OperatingSystem.IsMacOS() ? "Finder" : "Explorer"), InfoSeverity.Info);
             return;
         }
 
@@ -1262,7 +1268,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         }
 
         await ClearCutAsync();
-        await MoveItemsAsync(items, _folderId, targetPath, _path.Count > 0 ? _path[^1].Name : "Meine Ablage");
+        await MoveItemsAsync(items, _folderId, targetPath, _path.Count > 0 ? _path[^1].Name : T("Meine Ablage", "My Drive"));
     }
 
     private async Task ToggleStarAsync()
@@ -1270,7 +1276,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         var items = Selected.Select(r => r.Item).ToList();
         var star = !items.All(i => i.IsStarred);
         await FilesService.SetStarAsync(items, star);
-        Notify(star ? "Mit Stern markiert." : "Stern entfernt.", InfoSeverity.Success);
+        Notify(star ? T("Mit Stern markiert.", "Starred.") : T("Stern entfernt.", "Star removed."), InfoSeverity.Success);
         foreach (var row in Selected)
         {
             row.Update(row.Item with { IsStarred = star }, row.Local);
@@ -1287,18 +1293,20 @@ public sealed class FilesPage : UserControl, IDrivePage
             return;
         }
 
-        var what = items.Count == 1 ? $"„{items[0].Name}“" : Texts.Count(items.Count, "Element", "Elemente");
-        var here = SyncService.IsAppOnly || SyncService.IsFileProvider ? "" : " Auf diesem Computer verschwindet es auch (in den Papierkorb des Systems).";
-        if (!await ConfirmDialog.AskAsync(Owner, "In den Papierkorb?",
-                $"{what} {(items.Count == 1 ? "kommt" : "kommen")} in den Papierkorb des Servers – {DriveContract.TrashDays} Tage lang lässt sich alles wiederherstellen (Ansicht „Papierkorb“).{here}",
-                "In den Papierkorb", isDestructive: true))
+        var what = items.Count == 1 ? F("„{0}“", "“{0}”", items[0].Name) : Texts.Count(items.Count, "Element", "Elemente", "item", "items");
+        var here = SyncService.IsAppOnly || SyncService.IsFileProvider ? "" : T(" Auf diesem Computer verschwindet es auch (in den Papierkorb des Systems).", " It is removed from this computer too (into the system’s trash).");
+        if (!await ConfirmDialog.AskAsync(Owner, T("In den Papierkorb?", "Move to trash?"),
+                items.Count == 1
+                    ? F("{0} kommt in den Papierkorb des Servers – {1} Tage lang lässt sich alles wiederherstellen (Ansicht „Papierkorb“).{2}", "{0} goes into the server’s trash – everything can be restored for {1} days (view “Trash”).{2}", what, DriveContract.TrashDays, here)
+                    : F("{0} kommen in den Papierkorb des Servers – {1} Tage lang lässt sich alles wiederherstellen (Ansicht „Papierkorb“).{2}", "{0} go into the server’s trash – everything can be restored for {1} days (view “Trash”).{2}", what, DriveContract.TrashDays, here),
+                T("In den Papierkorb", "Move to trash"), isDestructive: true))
         {
             return;
         }
 
         var index = _list.Rows.ToList().IndexOf(Selected[0]);
         await FilesService.TrashItemsAsync(items);
-        Notify($"{what} {(items.Count == 1 ? "liegt" : "liegen")} im Papierkorb.", InfoSeverity.Success);
+        Notify(items.Count == 1 ? F("{0} liegt im Papierkorb.", "{0} is in the trash.", what) : F("{0} liegen im Papierkorb.", "{0} are in the trash.", what), InfoSeverity.Success);
         await Load();
         if (_list.Rows.Count > 0 && index >= 0)
         {
@@ -1315,7 +1323,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         }
 
         await FilesService.RestoreAsync(items);
-        Notify($"{(items.Count == 1 ? $"„{items[0].Name}“ ist" : Texts.Count(items.Count, "Element ist", "Elemente sind"))} wiederhergestellt.", InfoSeverity.Success);
+        Notify(items.Count == 1 ? F("„{0}“ ist wiederhergestellt.", "“{0}” is restored.", items[0].Name) : F("{0} Elemente sind wiederhergestellt.", "{0} items are restored.", items.Count), InfoSeverity.Success);
         await Load();
     }
 
@@ -1327,15 +1335,18 @@ public sealed class FilesPage : UserControl, IDrivePage
             return;
         }
 
-        var what = items.Count == 1 ? $"„{items[0].Name}“" : Texts.Count(items.Count, "Element", "Elemente");
-        if (!await ConfirmDialog.AskAsync(Owner, "Endgültig löschen?",
-                $"{what} {(items.Count == 1 ? "wird" : "werden")} mit allen Versionen gelöscht. Das lässt sich nicht rückgängig machen.", "Endgültig löschen", isDestructive: true))
+        var what = items.Count == 1 ? F("„{0}“", "“{0}”", items[0].Name) : Texts.Count(items.Count, "Element", "Elemente", "item", "items");
+        if (!await ConfirmDialog.AskAsync(Owner, T("Endgültig löschen?", "Delete permanently?"),
+                items.Count == 1
+                    ? F("{0} wird mit allen Versionen gelöscht. Das lässt sich nicht rückgängig machen.", "{0} is deleted with all its versions. This can’t be undone.", what)
+                    : F("{0} werden mit allen Versionen gelöscht. Das lässt sich nicht rückgängig machen.", "{0} are deleted with all their versions. This can’t be undone.", what),
+                T("Endgültig löschen", "Delete permanently"), isDestructive: true))
         {
             return;
         }
 
         await FilesService.DeleteForeverAsync(items);
-        Notify($"{what} endgültig gelöscht.", InfoSeverity.Success);
+        Notify(F("{0} endgültig gelöscht.", "{0} deleted permanently.", what), InfoSeverity.Success);
         await Load();
     }
 
@@ -1356,7 +1367,7 @@ public sealed class FilesPage : UserControl, IDrivePage
 
         var url = await FilesService.LinkAsync(row.Item.Id);
         await Ui.CopyTextAsync(this, url);
-        Notify($"Link kopiert: {url}", InfoSeverity.Success);
+        Notify(F("Link kopiert: {0}", "Link copied: {0}", url), InfoSeverity.Success);
     }
 
     private async Task VersionsAsync()
@@ -1370,13 +1381,13 @@ public sealed class FilesPage : UserControl, IDrivePage
 
     private async Task DownloadAsync()
     {
-        if (Single is not { Item.Kind: DriveItemKind.File } row || await Ui.PickSaveFileAsync(this, "Herunterladen", row.Item.Name) is not { } target)
+        if (Single is not { Item.Kind: DriveItemKind.File } row || await Ui.PickSaveFileAsync(this, T("Herunterladen", "Download"), row.Item.Name) is not { } target)
         {
             return;
         }
 
         await FilesService.DownloadAsync(row.Item, target);
-        Notify($"Gespeichert: {target}", InfoSeverity.Success);
+        Notify(F("Gespeichert: {0}", "Saved: {0}", target), InfoSeverity.Success);
     }
 
     private Task RevealAsync()
@@ -1387,7 +1398,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         }
         else
         {
-            Notify("Dieses Element liegt nicht auf diesem Computer.", InfoSeverity.Info);
+            Notify(T("Dieses Element liegt nicht auf diesem Computer.", "This item is not on this computer."), InfoSeverity.Info);
         }
 
         return Task.CompletedTask;
@@ -1521,7 +1532,7 @@ public sealed class FilesPage : UserControl, IDrivePage
         }
 
         _draggedItems = items;
-        _ghostText.Text = items.Count == 1 ? items[0].Name : Texts.Count(items.Count, "Element", "Elemente");
+        _ghostText.Text = items.Count == 1 ? items[0].Name : Texts.Count(items.Count, "Element", "Elemente", "item", "items");
         DragDropEffects result;
         try
         {
@@ -1569,7 +1580,7 @@ public sealed class FilesPage : UserControl, IDrivePage
             return new DropTarget(row.Id, path, row.Item.Name, row, null);
         }
 
-        return InFolder ? new DropTarget(_folderId, _path, _path.Count > 0 ? _path[^1].Name : "Meine Ablage", null, null) : null;
+        return InFolder ? new DropTarget(_folderId, _path, _path.Count > 0 ? _path[^1].Name : T("Meine Ablage", "My Drive"), null, null) : null;
     }
 
     private static Border? FindCrumb(Visual visual)
@@ -1617,14 +1628,14 @@ public sealed class FilesPage : UserControl, IDrivePage
         if (target is null)
         {
             e.DragEffects = DragDropEffects.None;
-            _list.ShowDrop(dragged is null ? "Hochladen geht in einen Ordner von „Meine Ablage“" : "Hier lässt sich nichts ablegen", invalid: true);
+            _list.ShowDrop(dragged is null ? T("Hochladen geht in einen Ordner von „Meine Ablage“", "Uploads go into a folder of “My Drive”") : T("Hier lässt sich nichts ablegen", "Nothing can be dropped here"), invalid: true);
             return;
         }
 
         if (dragged is null)
         {
             e.DragEffects = DragDropEffects.Copy;
-            _list.ShowDrop($"Hier ablegen: in „{target.Name}“ hochladen", frame: target.Row is null && target.Crumb is null);
+            _list.ShowDrop(F("Hier ablegen: in „{0}“ hochladen", "Drop here: upload to “{0}”", target.Name), frame: target.Row is null && target.Crumb is null);
             return;
         }
 
@@ -1639,12 +1650,12 @@ public sealed class FilesPage : UserControl, IDrivePage
         if (!copy && FileListRules.AllThere(dragged, target.Id))
         {
             e.DragEffects = DragDropEffects.None;
-            _list.ShowDrop($"Schon in „{target.Name}“", invalid: true);
+            _list.ShowDrop(F("Schon in „{0}“", "Already in “{0}”", target.Name), invalid: true);
             return;
         }
 
         e.DragEffects = copy ? DragDropEffects.Copy : DragDropEffects.Move;
-        _list.ShowDrop(copy ? $"Hierher kopieren: nach „{target.Name}“" : $"Hierher verschieben: nach „{target.Name}“", frame: target.Row is null && target.Crumb is null, icon: copy ? "copy" : "arrow-right");
+        _list.ShowDrop(copy ? F("Hierher kopieren: nach „{0}“", "Copy here: to “{0}”", target.Name) : F("Hierher verschieben: nach „{0}“", "Move here: to “{0}”", target.Name), frame: target.Row is null && target.Crumb is null, icon: copy ? "copy" : "arrow-right");
     }
 
     private void OnDragLeave(object? sender, DragEventArgs e)
@@ -1695,7 +1706,7 @@ public sealed class FilesPage : UserControl, IDrivePage
 
         if (target is null)
         {
-            Notify("Hochladen geht in einen Ordner von „Meine Ablage“ – wechsle dorthin.", InfoSeverity.Info);
+            Notify(T("Hochladen geht in einen Ordner von „Meine Ablage“ – wechsle dorthin.", "Uploads go into a folder of “My Drive” – switch there."), InfoSeverity.Info);
             return;
         }
 
@@ -1748,7 +1759,7 @@ public sealed class FilesPage : UserControl, IDrivePage
             return;
         }
 
-        _ghostText.Text = dragged.Count == 1 ? dragged[0].Name : Texts.Count(dragged.Count, "Element", "Elemente");
+        _ghostText.Text = dragged.Count == 1 ? dragged[0].Name : Texts.Count(dragged.Count, "Element", "Elemente", "item", "items");
         var position = e.GetPosition(_ghostLayer);
         Canvas.SetLeft(_ghost, position.X + 16);
         Canvas.SetTop(_ghost, position.Y + 14);
@@ -1792,7 +1803,7 @@ public sealed class UploadStrip : Border
         BorderThickness = new Thickness(1);
         _bytes.Themed("MatText.Muted");
         _bar.Themed("MatProgress");
-        CancelButton = PageLayout.Button("x", "Abbrechen");
+        CancelButton = PageLayout.Button("x", T("Abbrechen", "Cancel"));
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnSpacing = 12, RowSpacing = 8 };
         var icon = new MatIcon { Icon = "upload", Size = 18, VerticalAlignment = VerticalAlignment.Center }.Use(MatIcon.ForegroundProperty, "Mat.AccentText");
         grid.Children.Add(icon);
@@ -1829,9 +1840,9 @@ public sealed class UploadStrip : Border
     public void Report(UploadProgress progress)
     {
         _title.Text = progress.CurrentName.Length > 0
-            ? $"Lädt hoch nach „{_folder}“: Datei {progress.FileNumber} von {progress.FileCount} – „{progress.CurrentName}“"
-            : $"Lädt hoch nach „{_folder}“: {Texts.Count(progress.FileCount, "Datei", "Dateien")}";
-        _bytes.Text = $"{Ui.FormatSize(progress.BytesDone)} von {Ui.FormatSize(progress.BytesTotal)}";
+            ? F("Lädt hoch nach „{0}“: Datei {1} von {2} – „{3}“", "Uploading to “{0}”: file {1} of {2} – “{3}”", _folder, progress.FileNumber, progress.FileCount, progress.CurrentName)
+            : F("Lädt hoch nach „{0}“: {1}", "Uploading to “{0}”: {1}", _folder, Texts.Count(progress.FileCount, "Datei", "Dateien", "file", "files"));
+        _bytes.Text = F("{0} von {1}", "{0} of {1}", Ui.FormatSize(progress.BytesDone), Ui.FormatSize(progress.BytesTotal));
         _bar.Value = progress.BytesTotal > 0 ? (double)progress.BytesDone / progress.BytesTotal : progress.FileCount > 0 ? (double)(progress.FileNumber - 1) / progress.FileCount : 0;
     }
 

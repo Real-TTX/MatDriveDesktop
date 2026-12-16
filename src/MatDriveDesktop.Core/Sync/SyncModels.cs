@@ -73,7 +73,7 @@ public sealed class RemoteContent(Drive.DriveClient client, long id) : IRemoteCo
 }
 
 /// <summary>The local file changed while a download was on its way: the engine keeps it as a conflict copy.</summary>
-public sealed class LocalChangedException(string path) : IOException($"{path} wurde während der Übertragung geändert.")
+public sealed class LocalChangedException(string path) : IOException(F("{0} wurde während der Übertragung geändert.", "{0} was changed during the transfer.", path))
 {
     public string Path { get; } = path;
 }
@@ -113,6 +113,9 @@ public sealed record SyncStatus(SyncState State, string Message)
     public long? UsedBytes { get; init; }
 
     public long? QuotaBytes { get; init; }
+
+    /// <summary>The storage on the server is full: uploads wait (the notification "Speicherplatz voll"; the message says it in the language of the program).</summary>
+    public bool QuotaFull { get; init; }
 
     public int ErrorCount { get; init; }
 

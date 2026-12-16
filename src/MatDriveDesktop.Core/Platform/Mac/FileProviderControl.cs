@@ -137,7 +137,7 @@ public sealed class FileProviderControl
 
         if (line is null)
         {
-            throw new FileProviderException($"{HelperName} {arguments[0]}: keine Antwort ({(result.Message.Length > 0 ? result.Message : $"Exit-Code {result.ExitCode}")})",
+            throw new FileProviderException(F("{0} {1}: keine Antwort ({2})", "{0} {1}: no answer ({2})", HelperName, arguments[0], result.Message.Length > 0 ? result.Message : F("Exit-Code {0}", "exit code {0}", result.ExitCode)),
                 result.ExitCode == 0 ? 1 : result.ExitCode);
         }
 

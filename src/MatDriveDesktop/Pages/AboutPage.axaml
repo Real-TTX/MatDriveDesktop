@@ -7,7 +7,7 @@
   <Border Background="{DynamicResource Mat.Surface}">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="28,22" MaxWidth="640" HorizontalAlignment="Left" Spacing="18">
-        <TextBlock Text="Über MatDrive" Theme="{StaticResource MatText.PageTitle}" />
+        <TextBlock Text="{mat:T 'Über MatDrive', 'About MatDrive'}" Theme="{StaticResource MatText.PageTitle}" />
         <Border Theme="{StaticResource MatCard}" Padding="24">
           <StackPanel Spacing="18">
             <StackPanel Orientation="Horizontal" Spacing="18">
@@ -16,7 +16,7 @@
                 <TextBlock FontSize="{DynamicResource Mat.FontSize2xl}" FontWeight="SemiBold">
                   <Run Text="Mat" /><Run Text="Drive" Foreground="{DynamicResource Mat.AccentText}" />
                 </TextBlock>
-                <TextBlock Text="MatDrive Desktop – dein Drive als Ordner auf diesem Computer" Theme="{StaticResource MatText.Muted}" />
+                <TextBlock Text="{mat:T 'MatDrive Desktop – dein Drive als Ordner auf diesem Computer', 'MatDrive Desktop – your drive as a folder on this computer'}" Theme="{StaticResource MatText.Muted}" />
                 <SelectableTextBlock x:Name="VersionText" FontSize="{DynamicResource Mat.FontSizeSm}" />
               </StackPanel>
             </StackPanel>
@@ -29,31 +29,31 @@
                   <TextBlock x:Name="UpdateText" Theme="{StaticResource MatText.Muted}" />
                 </StackPanel>
                 <Button Grid.Column="2" x:Name="UpdateButton" Click="OnUpdateClick" Margin="12,0,0,0" VerticalAlignment="Center">
-                  <controls:IconLabel x:Name="UpdateLabel" Icon="download" Text="Nach Updates suchen …" />
+                  <controls:IconLabel x:Name="UpdateLabel" Icon="download" Text="{mat:T 'Nach Updates suchen …', 'Check for updates …'}" />
                 </Button>
               </Grid>
             </Border>
             <TextBlock TextWrapping="Wrap" LineHeight="21"
-                       Text="MatDrive hält einen Ordner auf diesem Computer gleich mit deinem MatDrive – in deiner MatCloud oder auf deinem eigenen MatDrive-Server: was du hier änderst, ist gleich auf allen Geräten, und umgekehrt. Änderungen auf beiden Seiten werden nie überschrieben (eine Konfliktkopie bleibt), Gelöschtes landet im Papierkorb. Läuft unsichtbar im Infobereich bzw. in der Menüleiste." />
+                       Text="{mat:T 'MatDrive hält einen Ordner auf diesem Computer gleich mit deinem MatDrive – in deiner MatCloud oder auf deinem eigenen MatDrive-Server: was du hier änderst, ist gleich auf allen Geräten, und umgekehrt. Änderungen auf beiden Seiten werden nie überschrieben (eine Konfliktkopie bleibt), Gelöschtes landet im Papierkorb. Läuft unsichtbar im Infobereich bzw. in der Menüleiste.', 'MatDrive keeps a folder on this computer the same as your MatDrive – in your MatCloud or on your own MatDrive server: what you change here changes on all your devices, and the other way round. Changes on both sides are never overwritten (a conflict copy stays), deleted items go to the trash. Runs invisibly in the notification area or the menu bar.'}" />
             <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto">
               <TextBlock Text="Build" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <TextBlock Grid.Column="1" x:Name="BuildText" Margin="0,3" />
               <TextBlock Grid.Row="1" Text="System" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <TextBlock Grid.Row="1" Grid.Column="1" x:Name="SystemText" Margin="0,3" TextWrapping="Wrap" />
-              <TextBlock Grid.Row="2" Text="Daten" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
+              <TextBlock Grid.Row="2" Text="{mat:T Daten, Data}" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <SelectableTextBlock Grid.Row="2" Grid.Column="1" x:Name="DataText" Margin="0,3" TextWrapping="Wrap" />
-              <TextBlock Grid.Row="3" Text="Ordner" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
+              <TextBlock Grid.Row="3" Text="{mat:T Ordner, Folder}" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <SelectableTextBlock Grid.Row="3" Grid.Column="1" x:Name="FolderText" Margin="0,3" TextWrapping="Wrap" />
             </Grid>
-            <TextBlock Text="© Matthias Schmoldt. Gestaltung und Symbole: MatDesign (Symbole: Lucide, ISC-Lizenz)." Theme="{StaticResource MatText.Faint}" />
+            <TextBlock Text="{mat:T '© Matthias Schmoldt. Gestaltung und Symbole: MatDesign (Symbole: Lucide, ISC-Lizenz).', '© Matthias Schmoldt. Design and icons: MatDesign (icons: Lucide, ISC license).'}" Theme="{StaticResource MatText.Faint}" />
           </StackPanel>
         </Border>
         <controls:ActionBar>
           <Button Click="OnGitHubClick">
-            <controls:IconLabel Icon="external" Text="Projekt auf GitHub" />
+            <controls:IconLabel Icon="external" Text="{mat:T 'Projekt auf GitHub', 'Project on GitHub'}" />
           </Button>
           <Button Click="OnBackClick">
-            <controls:IconLabel Icon="back" Text="Zur Übersicht" />
+            <controls:IconLabel Icon="back" Text="{mat:T 'Zur Übersicht', 'Back to Overview'}" />
           </Button>
         </controls:ActionBar>
       </StackPanel>

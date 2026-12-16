@@ -68,7 +68,7 @@ public static class SettingsService
         var current = AccountService.FolderOf(Get().Account);
         if (!string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(current)), check.FullPath, StringComparison.OrdinalIgnoreCase) && !check.IsEmpty)
         {
-            throw new BusinessException("Der Ordner ist nicht leer – bitte einen leeren oder neuen Ordner wählen.", nameof(AccountSettings.Folder));
+            throw new BusinessException(T("Der Ordner ist nicht leer – bitte einen leeren oder neuen Ordner wählen.", "The folder isn’t empty – please choose an empty or new folder."), nameof(AccountSettings.Folder));
         }
 
         return UpdateAccount(account => account with { Folder = check.FullPath });
@@ -92,7 +92,7 @@ public static class SettingsService
         AccessPolicy.EnsureConfigurationEditable();
         if (!Enum.IsDefined(selection.Mode))
         {
-            throw new BusinessException("Diese Auswahl gibt es nicht.");
+            throw new BusinessException(T("Diese Auswahl gibt es nicht.", "This choice doesn’t exist."));
         }
 
         return UpdateAccount(account => WithSelection(account, selection));
@@ -135,22 +135,22 @@ public static class SettingsService
     {
         if (!Enum.IsDefined(settings.Theme))
         {
-            throw new BusinessException("Diese Auswahl gibt es nicht.");
+            throw new BusinessException(T("Diese Auswahl gibt es nicht.", "This choice doesn’t exist."));
         }
 
         if (settings.UploadLimitKilobytes is < 0 or > MaxLimitKilobytes)
         {
-            throw new BusinessException($"Die Grenze liegt zwischen 0 (keine) und {MaxLimitKilobytes} KB/s.", nameof(AppSettings.UploadLimitKilobytes));
+            throw new BusinessException(F("Die Grenze liegt zwischen 0 (keine) und {0} KB/s.", "The limit is between 0 (none) and {0} KB/s.", MaxLimitKilobytes), nameof(AppSettings.UploadLimitKilobytes));
         }
 
         if (settings.DownloadLimitKilobytes is < 0 or > MaxLimitKilobytes)
         {
-            throw new BusinessException($"Die Grenze liegt zwischen 0 (keine) und {MaxLimitKilobytes} KB/s.", nameof(AppSettings.DownloadLimitKilobytes));
+            throw new BusinessException(F("Die Grenze liegt zwischen 0 (keine) und {0} KB/s.", "The limit is between 0 (none) and {0} KB/s.", MaxLimitKilobytes), nameof(AppSettings.DownloadLimitKilobytes));
         }
 
         if (settings.AppCacheLimitMegabytes is < MinCacheMegabytes or > MaxCacheMegabytes)
         {
-            throw new BusinessException($"Der Zwischenspeicher darf zwischen {MinCacheMegabytes} MB und {MaxCacheMegabytes / 1024} GB groß sein.", nameof(AppSettings.AppCacheLimitMegabytes));
+            throw new BusinessException(F("Der Zwischenspeicher darf zwischen {0} MB und {1} GB groß sein.", "The cache can be between {0} MB and {1} GB.", MinCacheMegabytes, MaxCacheMegabytes / 1024), nameof(AppSettings.AppCacheLimitMegabytes));
         }
     }
 }

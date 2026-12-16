@@ -34,7 +34,7 @@ public sealed class InputDialog : MatWindow
         ConfirmButton = PageLayout.Primary("check", confirmText);
         ConfirmButton.IsDefault = true;
         ConfirmButton.Click += async (_, _) => await AcceptAsync();
-        var cancel = new Button { Content = new IconLabel { Icon = "x", Text = "Abbrechen" }, IsCancel = true };
+        var cancel = new Button { Content = new IconLabel { Icon = "x", Text = T("Abbrechen", "Cancel") }, IsCancel = true };
         cancel.Click += (_, _) => Close();
         Content = new StackPanel
         {

@@ -326,8 +326,8 @@ public sealed class DataTable : Grid
 /// </summary>
 public sealed class Pager : StackPanel
 {
-    private readonly Button _back = new() { Content = new IconLabel { Icon = "chevron-left", Text = "Zurück" } };
-    private readonly Button _next = new() { Content = new IconLabel { Icon = "chevron-right", Text = "Weiter" } };
+    private readonly Button _back = new() { Content = new IconLabel { Icon = "chevron-left", Text = T("Zurück", "Back") } };
+    private readonly Button _next = new() { Content = new IconLabel { Icon = "chevron-right", Text = T("Weiter", "Next") } };
     private readonly TextBlock _text = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0) };
     private int _page;
     private int _total;
@@ -339,8 +339,8 @@ public sealed class Pager : StackPanel
         Spacing = 8;
         HorizontalAlignment = HorizontalAlignment.Left;
         _text.Themed("MatText.Muted");
-        AutomationProperties.SetName(_back, "Vorherige Seite");
-        AutomationProperties.SetName(_next, "Nächste Seite");
+        AutomationProperties.SetName(_back, T("Vorherige Seite", "Previous page"));
+        AutomationProperties.SetName(_next, T("Nächste Seite", "Next page"));
         _back.Click += (_, _) => Page--;
         _next.Click += (_, _) => Page++;
         Children.Add(_back);
@@ -391,7 +391,7 @@ public sealed class Pager : StackPanel
         IsVisible = _total > PageSize;
         var first = _page * PageSize + 1;
         var last = Math.Min(_total, first + PageSize - 1);
-        _text.Text = $"{first}–{last} von {Ui.FormatCount(_total)}";
+        _text.Text = F("{0}–{1} von {2}", "{0}–{1} of {2}", first, last, Ui.FormatCount(_total));
         _back.IsEnabled = _page > 0;
         _next.IsEnabled = _page < Pages - 1;
     }

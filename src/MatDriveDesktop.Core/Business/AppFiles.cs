@@ -117,7 +117,7 @@ public sealed class AppFiles : IAsyncDisposable
     private bool _offline;
 
     /// <summary>The state while nothing waits: there is no folder that is synced.</summary>
-    public const string IdleMessage = "Nur in der App – nichts wird abgeglichen";
+    public static string IdleMessage => T("Nur in der App – nichts wird abgeglichen", "Only in the app – nothing is synced");
 
     public AppFiles(DriveClient client, AppFilesOptions options)
     {
@@ -272,7 +272,7 @@ public sealed class AppFiles : IAsyncDisposable
         }
         catch (BusinessException) when (_offline)
         {
-            throw new BusinessException("Keine Verbindung zum Server – diese Datei liegt noch nicht auf diesem Computer.");
+            throw new BusinessException(T("Keine Verbindung zum Server – diese Datei liegt noch nicht auf diesem Computer.", "No connection to the server – this file isn’t on this computer yet."));
         }
         catch (DriveApiException exception) when (exception.IsNotFound)
         {
@@ -283,7 +283,7 @@ public sealed class AppFiles : IAsyncDisposable
                 return new OpenedFile(FullPath(cached), itemId, FromCache: true, IsOffline: false);
             }
 
-            throw new BusinessException("Diese Datei gibt es auf dem Server nicht mehr.");
+            throw new BusinessException(T("Diese Datei gibt es auf dem Server nicht mehr.", "This file no longer exists on the server."));
         }
 
         return await OpenAsync(item, ct).ConfigureAwait(false);
@@ -294,7 +294,7 @@ public sealed class AppFiles : IAsyncDisposable
     {
         if (item.Kind != DriveItemKind.File)
         {
-            throw new BusinessException("Ein Ordner lässt sich nicht als Datei öffnen.");
+            throw new BusinessException(T("Ein Ordner lässt sich nicht als Datei öffnen.", "A folder can’t be opened as a file."));
         }
 
         var cached = FindByItem(item.Id);
@@ -339,7 +339,7 @@ public sealed class AppFiles : IAsyncDisposable
     {
         if (!File.Exists(localFile))
         {
-            throw new BusinessException("Die Datei gibt es nicht.");
+            throw new BusinessException(T("Die Datei gibt es nicht.", "The file doesn’t exist."));
         }
 
         var name = Path.GetFileName(localFile);
@@ -350,7 +350,9 @@ public sealed class AppFiles : IAsyncDisposable
 
         var item = await Call(() => SendAsync(localFile, null, null, folderId, name, DriveNameConflict.Rename, ct, progress), ct).ConfigureAwait(false);
         var renamed = !string.Equals(item.Name, SyncPath.Normalize(name), StringComparison.Ordinal);
-        AddActivity(ActivityKind.Uploaded, item.Name, renamed ? $"Hochgeladen – „{name}“ gab es dort schon, darum heißt sie „{item.Name}“" : "Hochgeladen");
+        AddActivity(ActivityKind.Uploaded, item.Name, renamed
+            ? F("Hochgeladen – „{0}“ gab es dort schon, darum heißt sie „{1}“", "Uploaded – “{0}” was already there, so it is called “{1}”", name, item.Name)
+            : T("Hochgeladen", "Uploaded"));
         return item;
     }
 
@@ -544,7 +546,7 @@ public sealed class AppFiles : IAsyncDisposable
 
                 item = await Call(() => SendAsync(full, file.ItemId, file.ETag, null, null, DriveNameConflict.Fail, ct, progress), ct).ConfigureAwait(false);
                 kind = ActivityKind.Uploaded;
-                message = "In der App geändert – hochgeladen";
+                message = T("In der App geändert – hochgeladen", "Changed in the app – uploaded");
             }
             catch (DriveApiException exception) when (exception.IsChangedMeanwhile)
             {
@@ -552,7 +554,7 @@ public sealed class AppFiles : IAsyncDisposable
                 var copy = NameRules.ConflictName(file.Name, _options.DeviceName, AppClock.Now);
                 item = await Call(() => SendAsync(full, null, null, file.ParentId, copy, DriveNameConflict.Rename, ct, progress), ct).ConfigureAwait(false);
                 kind = ActivityKind.Conflict;
-                message = $"Auf dem Server inzwischen geändert – deine Fassung heißt „{item.Name}“";
+                message = F("Auf dem Server inzwischen geändert – deine Fassung heißt „{0}“", "Changed on the server meanwhile – your version is called “{0}”", item.Name);
             }
             catch (DriveApiException exception) when (exception.IsNotFound)
             {
@@ -567,7 +569,7 @@ public sealed class AppFiles : IAsyncDisposable
                 }
 
                 kind = ActivityKind.Uploaded;
-                message = "Auf dem Server gelöscht – deine Fassung ist wieder hochgeladen";
+                message = T("Auf dem Server gelöscht – deine Fassung ist wieder hochgeladen", "Deleted on the server – your version is uploaded again");
             }
 
             Replace(file, file with
@@ -591,7 +593,7 @@ public sealed class AppFiles : IAsyncDisposable
         }
         catch (DriveApiException exception) when (exception.IsQuotaFull)
         {
-            Fail(file, "Kein Platz mehr auf dem Server – die Änderung wartet, bis wieder Platz ist.");
+            Fail(file, T("Kein Platz mehr auf dem Server – die Änderung wartet, bis wieder Platz ist.", "No space left on the server – the change waits until there is room again."));
         }
         catch (DriveApiException exception) when (exception.IsUnauthorized)
         {
@@ -600,7 +602,7 @@ public sealed class AppFiles : IAsyncDisposable
         }
         catch (DriveApiException exception)
         {
-            Fail(file, $"Hochladen ging nicht: {exception.Message}");
+            Fail(file, F("Hochladen ging nicht: {0}", "Upload failed: {0}", exception.Message));
         }
         catch (IOException exception)
         {
@@ -694,7 +696,8 @@ public sealed class AppFiles : IAsyncDisposable
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
-                    throw new BusinessException($"„{item.Name}“ ist noch in einem Programm geöffnet – bitte dort schließen und noch einmal öffnen.");
+                    throw new BusinessException(F("„{0}“ ist noch in einem Programm geöffnet – bitte dort schließen und noch einmal öffnen.",
+                        "“{0}” is still open in a program – please close it there and open it again.", item.Name));
                 }
 
                 File.SetLastWriteTimeUtc(full, item.ModifiedAt.UtcDateTime);
@@ -704,7 +707,8 @@ public sealed class AppFiles : IAsyncDisposable
             TryDelete(part);
             if (attempt >= 2)
             {
-                throw new BusinessException($"„{item.Name}“ kam nicht vollständig an (die Prüfsumme stimmt nicht) – bitte noch einmal versuchen.");
+                throw new BusinessException(F("„{0}“ kam nicht vollständig an (die Prüfsumme stimmt nicht) – bitte noch einmal versuchen.",
+                    "“{0}” didn’t arrive completely (the checksum doesn’t match) – please try again.", item.Name));
             }
 
             item = await Call(() => _client.GetItemAsync(item.Id, ct), ct).ConfigureAwait(false); // a newer version arrived in between
@@ -807,7 +811,7 @@ public sealed class AppFiles : IAsyncDisposable
         catch (Exception exception) when (exception is HttpRequestException or TimeoutException || exception is TaskCanceledException && !ct.IsCancellationRequested)
         {
             SetOffline(true);
-            throw new BusinessException($"Keine Verbindung zum Server ({exception.Message}).");
+            throw new BusinessException(CoreLanguage.F("Keine Verbindung zum Server ({0}).", "No connection to the server ({0}).", exception.Message));
         }
     }
 
@@ -1078,10 +1082,14 @@ public sealed class AppFiles : IAsyncDisposable
             var transfers = _transfers.Values.ToList();
             status = (_offline, transfers.Count, error) switch
             {
-                (true, _, _) => new SyncStatus(SyncState.Offline, pending > 0 ? $"Offline – {Count(pending)} {(pending == 1 ? "wartet" : "warten")}" : "Offline – der Server ist nicht erreichbar"),
-                (_, > 0, _) => new SyncStatus(SyncState.Syncing, transfers.Any(t => t.Direction == TransferDirection.Upload) ? $"Lade {Count(Math.Max(pending, 1))} hoch …" : "Lädt eine Datei …"),
-                (_, _, { } failed) => new SyncStatus(SyncState.Error, failed.Message ?? "Eine Änderung ging nicht hoch"),
-                _ when pending > 0 || waiting > 0 => new SyncStatus(SyncState.Syncing, $"{Count(Math.Max(pending, waiting))} gleich hoch …"),
+                (true, _, _) => new SyncStatus(SyncState.Offline, pending > 0
+                    ? pending == 1 ? T("Offline – 1 Änderung wartet", "Offline – 1 change waiting") : F("Offline – {0} Änderungen warten", "Offline – {0} changes waiting", pending)
+                    : T("Offline – der Server ist nicht erreichbar", "Offline – the server can’t be reached")),
+                (_, > 0, _) => new SyncStatus(SyncState.Syncing, transfers.Any(t => t.Direction == TransferDirection.Upload)
+                    ? F("Lade {0} hoch …", "Uploading {0} …", Count(Math.Max(pending, 1)))
+                    : T("Lädt eine Datei …", "Downloading a file …")),
+                (_, _, { } failed) => new SyncStatus(SyncState.Error, failed.Message ?? T("Eine Änderung ging nicht hoch", "A change couldn’t be uploaded")),
+                _ when pending > 0 || waiting > 0 => new SyncStatus(SyncState.Syncing, F("{0} gleich hoch …", "Uploading {0} shortly …", Count(Math.Max(pending, waiting)))),
                 _ => new SyncStatus(SyncState.UpToDate, IdleMessage),
             };
             status = status with
@@ -1104,7 +1112,7 @@ public sealed class AppFiles : IAsyncDisposable
         StatusChanged?.Invoke(this, status);
     }
 
-    private static string Count(int files) => files == 1 ? "1 Änderung" : $"{files} Änderungen";
+    private static string Count(int files) => files == 1 ? T("1 Änderung", "1 change") : F("{0} Änderungen", "{0} changes", files);
 
     private void AddActivity(ActivityKind kind, string path, string message)
     {

@@ -27,7 +27,7 @@ public static class InstallService
     public const string ExitSignalName = "MatDrive.Exit";
 
     /// <summary>The comment of the Start menu entry and the desktop shortcut (their tooltip).</summary>
-    internal const string ShortcutDescription = "Dein MatDrive als Ordner auf diesem Computer";
+    internal static string ShortcutDescription => T("Dein MatDrive als Ordner auf diesem Computer", "Your MatDrive as a folder on this computer");
 
     private const string DefaultUninstallKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\MatDrive";
 
@@ -78,25 +78,25 @@ public static class InstallService
     {
         var isUpdate = IsInstalled;
         var wanted = (choices ?? new InstallChoices()).Over(isUpdate ? InstallerOptions.Current() : InstallerOptions.Defaults);
-        log(isUpdate ? $"Aktualisiere MatDrive in {ProgramFolder}" : $"Installiere MatDrive nach {ProgramFolder}");
+        log(isUpdate ? F("Aktualisiere MatDrive in {0}", "Updating MatDrive in {0}", ProgramFolder) : F("Installiere MatDrive nach {0}", "Installing MatDrive to {0}", ProgramFolder));
         StopRunningInstances(log);
 
         Directory.CreateDirectory(ProgramFolder);
         if (!IsInstalledExecutable(sourceExecutable))
         {
             CopyWithRetry(sourceExecutable, InstalledExecutable);
-            log("Programmdatei kopiert");
+            log(T("Programmdatei kopiert", "Program file copied"));
         }
 
         CreateShortcut(StartMenuShortcut, ShortcutDescription);
-        log("Startmenü-Eintrag angelegt");
+        log(T("Startmenü-Eintrag angelegt", "Start menu entry created"));
 
         // also an update writes them again: the autostart points at the installed file
         InstallerOptions.Apply(wanted, InstalledExecutable, log);
 
         WriteUninstallEntry();
-        log("Eintrag unter „Installierte Apps“ geschrieben");
-        log(isUpdate ? "Update abgeschlossen" : "Installation abgeschlossen");
+        log(T("Eintrag unter „Installierte Apps“ geschrieben", "Entry in “Installed apps” written"));
+        log(isUpdate ? T("Update abgeschlossen", "Update finished") : T("Installation abgeschlossen", "Installation finished"));
     }
 
     /// <summary>
@@ -106,37 +106,37 @@ public static class InstallService
     /// </summary>
     public static bool Uninstall(bool deleteUserData, Action<string> log)
     {
-        log("Entferne MatDrive");
+        log(T("Entferne MatDrive", "Removing MatDrive"));
         StopRunningInstances(log);
 
         AutostartService.RemoveEntry();
-        log("Autostart entfernt");
+        log(T("Autostart entfernt", "Autostart removed"));
 
         FilesOnDemand.ReleaseAll(log); // the cloud folder (files on demand) is unregistered; the folder stays with what is on this computer
         ShellIntegration.Unregister();
-        log("Einträge im Kontextmenü des Explorers entfernt");
+        log(T("Einträge im Kontextmenü des Explorers entfernt", "Entries in Explorer’s context menu removed"));
 
         DeleteFile(StartMenuShortcut);
         DeleteFile(DesktopShortcut);
-        log("Verknüpfungen entfernt");
+        log(T("Verknüpfungen entfernt", "Shortcuts removed"));
         Registry.CurrentUser.DeleteSubKeyTree(UninstallKeyPath, throwOnMissingSubKey: false);
-        log("Eintrag unter „Installierte Apps“ entfernt");
+        log(T("Eintrag unter „Installierte Apps“ entfernt", "Entry in “Installed apps” removed"));
 
         if (deleteUserData)
         {
             DeleteUserData();
-            log("Einstellungen, Abgleichstand und Protokolle gelöscht (der MatDrive-Ordner bleibt)");
+            log(T("Einstellungen, Abgleichstand und Protokolle gelöscht (der MatDrive-Ordner bleibt)", "Settings, sync state and logs deleted (the MatDrive folder stays)"));
         }
 
         var runsFromProgramFolder = (Environment.ProcessPath ?? "").StartsWith(ProgramFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         if (runsFromProgramFolder)
         {
-            log("Programmordner wird nach dem Schließen gelöscht");
+            log(T("Programmordner wird nach dem Schließen gelöscht", "The program folder is deleted after closing"));
             return true;
         }
 
         DeleteFolder(ProgramFolder);
-        log("Programmordner gelöscht");
+        log(T("Programmordner gelöscht", "Program folder deleted"));
         return false;
     }
 
@@ -170,7 +170,7 @@ public static class InstallService
             return;
         }
 
-        log("Beende das laufende MatDrive");
+        log(T("Beende das laufende MatDrive", "Closing the running MatDrive"));
         if (_testLocations is null && EventWaitHandle.TryOpenExisting(ExitSignalName, out var exitSignal))
         {
             exitSignal.Set();

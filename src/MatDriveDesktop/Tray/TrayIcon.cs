@@ -148,14 +148,14 @@ internal sealed class TrayIcon : IDisposable
         var appOnly = SyncService.IsAppOnly && account.IsSignedIn && !SetupService.IsRequired(account);
         _menu.State = state switch
         {
-            SyncState.UpToDate when appOnly => MatState.Custom("Nur in der App", "--mat-info", MatStateMark.None),
-            SyncState.UpToDate => MatState.Custom("Aktuell", "--mat-success", MatStateMark.None),
-            SyncState.Syncing or SyncState.Starting => MatState.Custom("Synchronisiert …", "--mat-info", MatStateMark.Ring),
-            SyncState.Paused => MatState.Custom("Pausiert", "--mat-warning", MatStateMark.Pause),
-            SyncState.Offline => MatState.Custom("Offline", "--mat-warning", MatStateMark.Ring),
-            SyncState.Error => MatState.Custom("Fehler", "--mat-danger", MatStateMark.Cross),
+            SyncState.UpToDate when appOnly => MatState.Custom(T("Nur in der App", "Only in the app"), "--mat-info", MatStateMark.None),
+            SyncState.UpToDate => MatState.Custom(T("Aktuell", "Up to date"), "--mat-success", MatStateMark.None),
+            SyncState.Syncing or SyncState.Starting => MatState.Custom(T("Synchronisiert …", "Syncing …"), "--mat-info", MatStateMark.Ring),
+            SyncState.Paused => MatState.Custom(T("Pausiert", "Paused"), "--mat-warning", MatStateMark.Pause),
+            SyncState.Offline => MatState.Custom(T("Offline", "Offline"), "--mat-warning", MatStateMark.Ring),
+            SyncState.Error => MatState.Custom(T("Fehler", "Error"), "--mat-danger", MatStateMark.Cross),
             SyncState.SetupRequired => MatState.Custom(SetupService.NotCompletedMessage, "--mat-warning", MatStateMark.Ring),
-            _ => MatState.Custom("Nicht angemeldet", "--mat-text-muted", MatStateMark.Dot),
+            _ => MatState.Custom(T("Nicht angemeldet", "Not signed in"), "--mat-text-muted", MatStateMark.Dot),
         };
         _menu.TooltipText = state == SyncState.Paused ? SyncService.PausedMessage() : Texts.StatusLine(status);
         _menu.InstallUpdate = _updateAvailable ? () => _app.ShowMainWindow(window => window.ShowSettings(Pages.SettingsPage.UpdatesTab)) : null;
@@ -163,7 +163,7 @@ internal sealed class TrayIcon : IDisposable
         if (!appOnly)
         {
             // "Nur in der App" has no folder: "MatDrive öffnen" (above) opens the window, where the files are
-            _menu.AddOwn("MatDrive-Ordner öffnen", () =>
+            _menu.AddOwn(T("MatDrive-Ordner öffnen", "Open MatDrive folder"), () =>
             {
                 if (!SyncService.IsFileProvider)
                 {
@@ -175,18 +175,18 @@ internal sealed class TrayIcon : IDisposable
         }
         if (SyncService.FinderNeedsEnabling)
         {
-            _menu.AddOwn("MatDrive im Finder einschalten …", () => Ui.OpenExternal(FileProviderMode.SettingsUrl));
+            _menu.AddOwn(T("MatDrive im Finder einschalten …", "Turn on MatDrive in Finder …"), () => Ui.OpenExternal(FileProviderMode.SettingsUrl));
         }
 
-        _menu.AddOwn("Im Browser öffnen", () => Ui.OpenExternal(AccountService.WebAddress(AccountService.Current)), enabled: account.IsSignedIn);
+        _menu.AddOwn(T("Im Browser öffnen", "Open in browser"), () => Ui.OpenExternal(AccountService.WebAddress(AccountService.Current)), enabled: account.IsSignedIn);
         if (!account.IsSignedIn || account.IsExpired)
         {
-            _menu.AddOwn("Anmelden …", () => _app.ShowMainWindow(window => window.ShowSettings(Pages.SettingsPage.AccountTab)));
+            _menu.AddOwn(T("Anmelden …", "Sign in …"), () => _app.ShowMainWindow(window => window.ShowSettings(Pages.SettingsPage.AccountTab)));
         }
 
         if (SetupService.IsRequired(account))
         {
-            _menu.AddOwn("Einrichtung fortsetzen …", () => _app.ShowSetup());
+            _menu.AddOwn(T("Einrichtung fortsetzen …", "Continue setup …"), () => _app.ShowSetup());
         }
 
         var recent = SyncService.RecentChanges();
@@ -205,13 +205,13 @@ internal sealed class TrayIcon : IDisposable
             _menu.AddOwnSeparator();
             if (SyncService.IsPaused)
             {
-                _menu.AddOwn("Fortsetzen", SyncService.Resume);
+                _menu.AddOwn(T("Fortsetzen", "Resume"), SyncService.Resume);
             }
             else
             {
-                _menu.AddOwn("Pausieren: 30 Minuten", () => SyncService.Pause(TimeSpan.FromMinutes(30)));
-                _menu.AddOwn("Pausieren: 2 Stunden", () => SyncService.Pause(TimeSpan.FromHours(2)));
-                _menu.AddOwn("Pausieren: bis morgen", SyncService.PauseUntilTomorrow);
+                _menu.AddOwn(T("Pausieren: 30 Minuten", "Pause for 30 minutes"), () => SyncService.Pause(TimeSpan.FromMinutes(30)));
+                _menu.AddOwn(T("Pausieren: 2 Stunden", "Pause for 2 hours"), () => SyncService.Pause(TimeSpan.FromHours(2)));
+                _menu.AddOwn(T("Pausieren: bis morgen", "Pause until tomorrow"), SyncService.PauseUntilTomorrow);
             }
         }
     }

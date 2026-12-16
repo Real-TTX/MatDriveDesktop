@@ -122,7 +122,8 @@ public partial class App : Application
                 }
                 else
                 {
-                    _trayIcon?.ShowNotification("Mit der MatCloud verbunden", $"Angemeldet als {account} (von MatLauncher). Richte jetzt ein, was abgeglichen wird.",
+                    _trayIcon?.ShowNotification(T("Mit der MatCloud verbunden", "Connected to MatCloud"),
+                        F("Angemeldet als {0} (von MatLauncher). Richte jetzt ein, was abgeglichen wird.", "Signed in as {0} (by MatLauncher). Now set up what is synced.", account),
                         navigate: _ => ShowSetup());
                 }
             });
@@ -130,7 +131,9 @@ public partial class App : Application
         }
 
         await SyncService.RestartAsync();
-        Ui.Post(() => _trayIcon?.ShowNotification("Mit der MatCloud verbunden", $"MatDrive gleicht jetzt deinen Drive mit {SyncService.Folder} ab (Konto {account}, angemeldet von MatLauncher)."));
+        Ui.Post(() => _trayIcon?.ShowNotification(T("Mit der MatCloud verbunden", "Connected to MatCloud"),
+            F("MatDrive gleicht jetzt deinen Drive mit {0} ab (Konto {1}, angemeldet von MatLauncher).", "MatDrive now syncs your drive with {0} (account {1}, signed in by MatLauncher).",
+                SyncService.Folder, account)));
     }
 
     private void Start(string[] args)
@@ -220,7 +223,8 @@ public partial class App : Application
             _trayIcon?.SetUpdateAvailable(result.IsUpdateAvailable);
             if (result is { IsUpdateAvailable: true, Manifest: { } manifest } && !SettingsService.Get().InstallUpdatesAutomatically)
             {
-                _trayIcon?.ShowNotification("Update verfügbar", $"MatDrive {manifest.Version} kann installiert werden (Einstellungen › Updates).");
+                _trayIcon?.ShowNotification(T("Update verfügbar", "Update available"),
+                    F("MatDrive {0} kann installiert werden (Einstellungen › Updates).", "MatDrive {0} can be installed (Settings › Updates).", manifest.Version));
             }
         };
         UpdateCoordinator.Start();
@@ -251,17 +255,20 @@ public partial class App : Application
 
         if (status.State == SyncState.SignedOut && AccountService.Current.IsExpired)
         {
-            _trayIcon?.ShowNotification("Anmeldung abgelaufen", "MatDrive gleicht nicht mehr ab. Bitte neu anmelden – der Ordner bleibt, wie er ist.", isWarning: true,
+            _trayIcon?.ShowNotification(T("Anmeldung abgelaufen", "Sign-in expired"),
+                T("MatDrive gleicht nicht mehr ab. Bitte neu anmelden – der Ordner bleibt, wie er ist.", "MatDrive no longer syncs. Please sign in again – the folder stays as it is."), isWarning: true,
                 navigate: window => window.ShowSettings(Pages.SettingsPage.AccountTab));
         }
         else if (status.MassDelete is { } prompt)
         {
-            _trayIcon?.ShowNotification("Viele Dateien sollen gelöscht werden", $"{prompt.Total} Dateien – MatDrive wartet auf deine Bestätigung.", isWarning: true,
+            _trayIcon?.ShowNotification(T("Viele Dateien sollen gelöscht werden", "Many files are about to be deleted"),
+                F("{0} Dateien – MatDrive wartet auf deine Bestätigung.", "{0} files – MatDrive is waiting for you to confirm.", prompt.Total), isWarning: true,
                 navigate: window => window.ShowOverview());
         }
-        else if (status.State == SyncState.Error && status.Message.Contains("Speicherplatz", StringComparison.Ordinal))
+        else if (status.QuotaFull)
         {
-            _trayIcon?.ShowNotification("Speicherplatz voll", "Neue und geänderte Dateien werden nicht hochgeladen, bis wieder Platz ist.", isWarning: true,
+            _trayIcon?.ShowNotification(T("Speicherplatz voll", "Storage full"),
+                T("Neue und geänderte Dateien werden nicht hochgeladen, bis wieder Platz ist.", "New and changed files are not uploaded until there is space again."), isWarning: true,
                 navigate: window => window.ShowOverview());
         }
     }
@@ -271,7 +278,7 @@ public partial class App : Application
     {
         if (entry.Kind == ActivityKind.Downloaded && SettingsService.Get().NotifyOnChanges && !_isExiting)
         {
-            _trayIcon?.ShowNotification($"„{SyncPath.Name(entry.Path)}“ ist da", entry.Path, navigate: window => window.ShowActivity());
+            _trayIcon?.ShowNotification(F("„{0}“ ist da", "“{0}” has arrived", SyncPath.Name(entry.Path)), entry.Path, navigate: window => window.ShowActivity());
         }
     }
 
@@ -337,7 +344,7 @@ public partial class App : Application
                     await Dialogs.ShareDialog.ShowAsync(owner, item);
                     break;
                 case AppCommandKind.Versions when item.Kind == DriveItemKind.Folder:
-                    throw new BusinessException($"„{item.Name}“ ist ein Ordner – Versionen haben nur Dateien.");
+                    throw new BusinessException(F("„{0}“ ist ein Ordner – Versionen haben nur Dateien.", "“{0}” is a folder – only files have versions.", item.Name));
                 case AppCommandKind.Versions:
                     await Dialogs.VersionsDialog.ShowAsync(owner, item);
                     break;
@@ -345,7 +352,7 @@ public partial class App : Application
                     var url = await FilesService.LinkAsync(item.Id);
                     await Ui.CopyTextAsync(_mainWindow, url);
 
-                    Notify("Link kopiert", $"Der Link zu „{item.Name}“ ist in der Zwischenablage: {url}");
+                    Notify(T("Link kopiert", "Link copied"), F("Der Link zu „{0}“ ist in der Zwischenablage: {1}", "The link to “{0}” is on the clipboard: {1}", item.Name, url));
                     break;
                 default:
                     Ui.OpenExternal(await FilesService.WebUrlAsync(item.Id));
@@ -370,11 +377,13 @@ public partial class App : Application
         var path = command.Path ?? "";
         if (SyncService.Engine is null)
         {
-            throw new BusinessException("MatDrive gleicht gerade keinen Ordner ab – „Freigeben“ und die anderen Befehle gehen im Fenster unter „Dateien“.");
+            throw new BusinessException(T("MatDrive gleicht gerade keinen Ordner ab – „Freigeben“ und die anderen Befehle gehen im Fenster unter „Dateien“.",
+                "MatDrive is not syncing a folder right now – “Share” and the other commands work in the window under “Files”."));
         }
 
         var local = SyncService.ItemAt(path)
-                    ?? throw new BusinessException($"„{Path.GetFileName(Path.TrimEndingDirectorySeparator(path))}“ ist noch nicht auf dem Server – MatDrive lädt es gerade hoch, oder es wird nicht abgeglichen.");
+                    ?? throw new BusinessException(F("„{0}“ ist noch nicht auf dem Server – MatDrive lädt es gerade hoch, oder es wird nicht abgeglichen.",
+                        "“{0}” is not on the server yet – MatDrive is uploading it, or it is not synced.", Path.GetFileName(Path.TrimEndingDirectorySeparator(path))));
         return await FilesService.GetItemAsync(local.Id);
     }
 
@@ -628,7 +637,8 @@ public partial class App : Application
             return;
         }
 
-        _trayIcon?.ShowNotification("Unerwarteter Fehler", $"{e.Exception.Message} – Details im Protokoll ({AppPaths.LogDirectory}).", isWarning: true);
+        _trayIcon?.ShowNotification(T("Unerwarteter Fehler", "Unexpected error"),
+            F("{0} – Details im Protokoll ({1}).", "{0} – details in the log ({1}).", e.Exception.Message, AppPaths.LogDirectory), isWarning: true);
     }
 }
 

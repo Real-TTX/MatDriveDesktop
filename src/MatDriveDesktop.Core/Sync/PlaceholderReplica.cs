@@ -89,7 +89,7 @@ public sealed class PlaceholderReplica : ILocalReplica
         {
             NativeMemory.Free(_table);
             _self.Free();
-            throw Failure(result, "Der Cloud-Ordner lässt sich nicht verbinden (CfConnectSyncRoot)");
+            throw Failure(result, T("Der Cloud-Ordner lässt sich nicht verbinden (CfConnectSyncRoot)", "The cloud folder can’t be connected (CfConnectSyncRoot)"));
         }
 
         ApplyRootPin();
@@ -115,7 +115,7 @@ public sealed class PlaceholderReplica : ILocalReplica
             var (full, relative) = folders.Pop();
             if (List(full) is not { } children)
             {
-                problems(relative ?? "", "Der Ordner kann nicht gelesen werden.");
+                problems(relative ?? "", T("Der Ordner kann nicht gelesen werden.", "The folder can’t be read."));
                 continue;
             }
 
@@ -186,7 +186,7 @@ public sealed class PlaceholderReplica : ILocalReplica
 
         if (found is { IsCloud: true } && CloudFilesRules.IsDehydrated(found.Value.Attributes))
         {
-            throw new IOException($"{path} ist nur online und nicht im Abgleich – keine Prüfsumme ohne Herunterladen.");
+            throw new IOException(F("{0} ist nur online und nicht im Abgleich – keine Prüfsumme ohne Herunterladen.", "{0} is online only and not in sync – no checksum without downloading it.", path));
         }
 
         await using var stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
@@ -341,7 +341,7 @@ public sealed class PlaceholderReplica : ILocalReplica
             await HydrateAsync(full, file.Id, progress, ct);
         }
 
-        return Stat(path) ?? throw new IOException($"{path} fehlt nach dem Anlegen.");
+        return Stat(path) ?? throw new IOException(F("{0} fehlt nach dem Anlegen.", "{0} is missing after it was created.", path));
     }
 
     public void Commit(string path, BaseEntry entry)
@@ -538,7 +538,7 @@ public sealed class PlaceholderReplica : ILocalReplica
                 {
                     using (var handle = Open(full, WriteDac | FileReadAttributes, isDirectory: false))
                     {
-                        Check(CfDehydratePlaceholder(handle, 0, -1, 0, 0), "Speicherplatz freigeben");
+                        Check(CfDehydratePlaceholder(handle, 0, -1, 0, 0), T("Speicherplatz freigeben", "Free up space"));
                     }
 
                     TrySetPin(full, PinStateUnspecified);
@@ -609,7 +609,7 @@ public sealed class PlaceholderReplica : ILocalReplica
             await Task.Run(() =>
             {
                 using var handle = Open(full, FileReadAttributes | WriteDac, isDirectory: false);
-                Check(CfHydratePlaceholder(handle, 0, -1, 0, 0), "Herunterladen");
+                Check(CfHydratePlaceholder(handle, 0, -1, 0, 0), T("Herunterladen", "Download"));
             }, CancellationToken.None);
             ct.ThrowIfCancellationRequested();
         }
@@ -948,7 +948,7 @@ public sealed class PlaceholderReplica : ILocalReplica
             {
                 if (_offset + _filled + data.Length > _request.FileSize)
                 {
-                    throw new IOException("Der Server liefert mehr Bytes, als der Platzhalter groß ist (eine neuere Fassung).");
+                    throw new IOException(T("Der Server liefert mehr Bytes, als der Platzhalter groß ist (eine neuere Fassung).", "The server sends more bytes than the placeholder holds (a newer version)."));
                 }
 
                 var take = Math.Min(data.Length, ChunkSize - _filled);
@@ -982,7 +982,7 @@ public sealed class PlaceholderReplica : ILocalReplica
             {
                 if (!CloudFilesRules.IsValidPiece(_offset, _filled, _request.FileSize))
                 {
-                    throw new IOException("Der Server hat die Datei nicht ganz geliefert.");
+                    throw new IOException(T("Der Server hat die Datei nicht ganz geliefert.", "The server didn’t send the whole file."));
                 }
 
                 Send();
@@ -990,7 +990,7 @@ public sealed class PlaceholderReplica : ILocalReplica
 
             if (_offset < Math.Min(requiredEnd, _request.FileSize))
             {
-                throw new IOException("Der Server hat die Datei nicht ganz geliefert.");
+                throw new IOException(T("Der Server hat die Datei nicht ganz geliefert.", "The server didn’t send the whole file."));
             }
         }
 
@@ -1050,8 +1050,8 @@ public sealed class PlaceholderReplica : ILocalReplica
                 FileIdentityLength = (uint)identity.Length,
                 Flags = PlaceholderCreateFlagMarkInSync,
             };
-            Check(CfCreatePlaceholders(Long(folder), &info, 1, 0, out _), "Platzhalter anlegen");
-            Check(info.Result, "Platzhalter anlegen");
+            Check(CfCreatePlaceholders(Long(folder), &info, 1, 0, out _), T("Platzhalter anlegen", "Create placeholder"));
+            Check(info.Result, T("Platzhalter anlegen", "Create placeholder"));
         }
     }
 
@@ -1061,7 +1061,7 @@ public sealed class PlaceholderReplica : ILocalReplica
         fixed (byte* identityBytes = identity)
         {
             var value = metadata.GetValueOrDefault();
-            Check(CfUpdatePlaceholder(handle, metadata is null ? null : &value, identityBytes, (uint)identity.Length, 0, 0, flags, null, 0), "Platzhalter aktualisieren");
+            Check(CfUpdatePlaceholder(handle, metadata is null ? null : &value, identityBytes, (uint)identity.Length, 0, 0, flags, null, 0), T("Platzhalter aktualisieren", "Update placeholder"));
         }
     }
 
@@ -1070,14 +1070,14 @@ public sealed class PlaceholderReplica : ILocalReplica
         using var handle = Open(full, WriteDac | FileReadAttributes, isDirectory);
         fixed (byte* identityBytes = identity)
         {
-            Check(CfConvertToPlaceholder(handle, identityBytes, (uint)identity.Length, flags, null, 0), "In einen Platzhalter umwandeln");
+            Check(CfConvertToPlaceholder(handle, identityBytes, (uint)identity.Length, flags, null, 0), T("In einen Platzhalter umwandeln", "Convert to placeholder"));
         }
     }
 
     private static void SetPin(string full, uint state, bool recurse)
     {
         using var handle = Open(full, WriteDac | FileReadAttributes, Directory.Exists(full));
-        Check(CfSetPinState(handle, state, recurse ? SetPinFlagRecurse : 0, 0), "Anheften");
+        Check(CfSetPinState(handle, state, recurse ? SetPinFlagRecurse : 0, 0), T("Anheften", "Pin"));
     }
 
     private static void TrySetPin(string full, uint state, bool recurse = false)
@@ -1110,7 +1110,7 @@ public sealed class PlaceholderReplica : ILocalReplica
         try
         {
             using var handle = Open(full, WriteDac | FileReadAttributes, isDirectory);
-            Check(CfRevertPlaceholder(handle, 0, 0), "Platzhalter zurückverwandeln");
+            Check(CfRevertPlaceholder(handle, 0, 0), T("Platzhalter zurückverwandeln", "Revert placeholder"));
         }
         catch (IOException exception)
         {
@@ -1196,7 +1196,7 @@ public sealed class PlaceholderReplica : ILocalReplica
         {
             var error = Marshal.GetLastPInvokeError();
             handle.Dispose();
-            throw new IOException($"{full} lässt sich nicht öffnen: {new System.ComponentModel.Win32Exception(error).Message}", unchecked((int)0x80070000 | error));
+            throw new IOException(F("{0} lässt sich nicht öffnen: {1}", "{0} can’t be opened: {1}", full, new System.ComponentModel.Win32Exception(error).Message), unchecked((int)0x80070000 | error));
         }
 
         return handle;

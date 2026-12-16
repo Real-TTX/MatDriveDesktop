@@ -123,15 +123,16 @@ public static class PageLayout
     public static Button Button(string icon, string text) => Named(new Button { Content = new IconLabel { Icon = icon, Text = text } }, text);
 
     /// <summary>The delete button: red, with the gap before it.</summary>
-    public static Button Delete(string text = "Löschen")
+    public static Button Delete(string? text = null)
     {
+        text ??= T("Löschen", "Delete");
         var button = Named(new Button { Content = new IconLabel { Icon = "trash", Text = text } }.Themed("MatButton.Danger"), text);
         ActionBar.SetSeparated(button, true);
         return button;
     }
 
     /// <summary>"Zurück" (Esc).</summary>
-    public static Button Back() => Named(new Button { Content = new IconLabel { Icon = "back", Text = "Zurück" }, IsCancel = true }, "Zurück");
+    public static Button Back() => Named(new Button { Content = new IconLabel { Icon = "back", Text = T("Zurück", "Back") }, IsCancel = true }, T("Zurück", "Back"));
 
     /// <summary>A button with an icon and words gets the words as its name: screen readers and UI Automation find it (also when the bar shows only its icon).</summary>
     public static Button Named(Button button, string name)

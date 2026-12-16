@@ -42,8 +42,8 @@ public sealed class Snackbar : Border
         _action.Themed("MatButton.Link");
         _close.Themed("MatButton.Icon");
         _close.Content = new MatIcon { Icon = "x", Size = 14 };
-        AutomationProperties.SetName(_close, "Schließen");
-        ToolTip.SetTip(_close, "Schließen");
+        AutomationProperties.SetName(_close, T("Schließen", "Close"));
+        ToolTip.SetTip(_close, T("Schließen", "Close"));
         Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(180) }];
         AutomationProperties.SetLiveSetting(this, AutomationLiveSetting.Polite);
 

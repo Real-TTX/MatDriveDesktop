@@ -72,7 +72,7 @@ public sealed class FileProviderSession : IAsyncDisposable
     /// <summary>A fresh request confirmed the 401: the sign-in expired.</summary>
     public event EventHandler? SignedOut;
 
-    public SyncStatus Status { get; private set; } = new(SyncState.Starting, "Startet …");
+    public SyncStatus Status { get; private set; } = new(SyncState.Starting, T("Startet …", "Starting …"));
 
     /// <summary>The folder Finder shows (<c>~/Library/CloudStorage/MatDrive-…</c>; predicted until the helper names it).</summary>
     public string FolderUrl { get; private set; }
@@ -117,7 +117,7 @@ public sealed class FileProviderSession : IAsyncDisposable
         _paused = paused;
         if (paused)
         {
-            SetStatus(new SyncStatus(SyncState.Paused, "Pausiert") { LastSync = _lastSync, UsedBytes = _quota?.UsedBytes, QuotaBytes = _quota?.QuotaBytes });
+            SetStatus(new SyncStatus(SyncState.Paused, T("Pausiert", "Paused")) { LastSync = _lastSync, UsedBytes = _quota?.UsedBytes, QuotaBytes = _quota?.QuotaBytes });
         }
 
         Kick();
@@ -241,7 +241,7 @@ public sealed class FileProviderSession : IAsyncDisposable
             catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or TimeoutException or DriveApiException
                                                   or System.Text.Json.JsonException)
             {
-                SetStatus(new SyncStatus(SyncState.Offline, "Offline – der Server ist nicht erreichbar") { LastSync = _lastSync });
+                SetStatus(new SyncStatus(SyncState.Offline, T("Offline – der Server ist nicht erreichbar", "Offline – the server can’t be reached")) { LastSync = _lastSync });
                 Log.Warning($"File Provider: the wait for changes failed ({exception.Message}); again in {backoff.TotalSeconds:0} s");
                 await Delay(backoff, stop);
                 backoff = TimeSpan.FromSeconds(Math.Min(backoff.TotalSeconds * 2, 60));
@@ -253,7 +253,7 @@ public sealed class FileProviderSession : IAsyncDisposable
                     _domainReady = false; // removed meanwhile (the person, a reinstall): added again
                 }
 
-                SetStatus(new SyncStatus(SyncState.Error, $"Der Datei-Anbieter antwortet nicht: {exception.Message}") { LastSync = _lastSync });
+                SetStatus(new SyncStatus(SyncState.Error, F("Der Datei-Anbieter antwortet nicht: {0}", "The file provider doesn’t answer: {0}", exception.Message)) { LastSync = _lastSync });
                 Log.Warning($"File Provider: {exception.Message}");
                 await Delay(backoff, stop);
                 backoff = TimeSpan.FromSeconds(Math.Min(backoff.TotalSeconds * 2, 60));
@@ -308,7 +308,7 @@ public sealed class FileProviderSession : IAsyncDisposable
         {
             if (wasOff)
             {
-                AddActivity(ActivityKind.Info, "", "MatDrive ist im Finder eingeschaltet.");
+                AddActivity(ActivityKind.Info, "", T("MatDrive ist im Finder eingeschaltet.", "MatDrive is turned on in the Finder."));
             }
 
             UpToDate();
@@ -400,7 +400,7 @@ public sealed class FileProviderSession : IAsyncDisposable
 
             if (!silent && path is not null)
             {
-                AddActivity(ActivityKind.DeletedThere, path, "Entfernt – im Papierkorb des Servers");
+                AddActivity(ActivityKind.DeletedThere, path, T("Entfernt – im Papierkorb des Servers", "Removed – in the server’s trash"));
             }
 
             return;
@@ -424,23 +424,24 @@ public sealed class FileProviderSession : IAsyncDisposable
 
         if (known && !sameFolder)
         {
-            AddActivity(ActivityKind.Moved, path, "Verschoben oder umbenannt");
+            AddActivity(ActivityKind.Moved, path, T("Verschoben oder umbenannt", "Moved or renamed"));
             return;
         }
 
         var fromHere = string.Equals(item.ModifiedBy, _account.DeviceName, StringComparison.OrdinalIgnoreCase);
         if (item.Kind == DriveItemKind.Folder)
         {
-            AddActivity(fromHere ? ActivityKind.Created : ActivityKind.Changed, path, "Neuer Ordner");
+            AddActivity(fromHere ? ActivityKind.Created : ActivityKind.Changed, path, T("Neuer Ordner", "New folder"));
         }
         else if (fromHere)
         {
-            AddActivity(known ? ActivityKind.Uploaded : ActivityKind.Created, path, $"Aus dem Finder hochgeladen ({Ui(item.Size)})");
+            AddActivity(known ? ActivityKind.Uploaded : ActivityKind.Created, path, F("Aus dem Finder hochgeladen ({0})", "Uploaded from the Finder ({0})", Ui(item.Size)));
         }
         else
         {
             AddActivity(ActivityKind.Changed, path,
-                $"{(known ? "Geändert" : "Neu")}{(item.ModifiedBy is { Length: > 0 } by ? $" von {by}" : "")} ({Ui(item.Size)}) – der Finder lädt es beim Öffnen");
+                F("{0}{1} ({2}) – der Finder lädt es beim Öffnen", "{0}{1} ({2}) – the Finder downloads it when it’s opened",
+                    known ? T("Geändert", "Changed") : T("Neu", "New"), item.ModifiedBy is { Length: > 0 } by ? F(" von {0}", " by {0}", by) : "", Ui(item.Size)));
         }
     }
 
@@ -485,8 +486,8 @@ public sealed class FileProviderSession : IAsyncDisposable
         }
         catch (DriveApiException exception) when (exception.IsUnauthorized)
         {
-            SetStatus(new SyncStatus(SyncState.SignedOut, "Anmeldung abgelaufen – bitte neu anmelden"));
-            AddActivity(ActivityKind.Error, "", "Die Anmeldung ist abgelaufen.");
+            SetStatus(new SyncStatus(SyncState.SignedOut, T("Anmeldung abgelaufen – bitte neu anmelden", "Sign-in expired – please sign in again")));
+            AddActivity(ActivityKind.Error, "", T("Die Anmeldung ist abgelaufen.", "Your sign-in has expired."));
             SignedOut?.Invoke(this, EventArgs.Empty);
             return true;
         }
@@ -516,7 +517,7 @@ public sealed class FileProviderSession : IAsyncDisposable
             return;
         }
 
-        SetStatus(new SyncStatus(SyncState.UpToDate, "Aktuell – der Finder gleicht ab")
+        SetStatus(new SyncStatus(SyncState.UpToDate, T("Aktuell – der Finder gleicht ab", "Up to date – the Finder syncs"))
         {
             LastSync = _lastSync,
             UsedBytes = _quota?.UsedBytes,

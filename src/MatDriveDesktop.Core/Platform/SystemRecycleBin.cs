@@ -23,7 +23,7 @@ public sealed class SystemRecycleBin : IRecycleBin
         {
             if (!Mac.MacTrash.MoveToTrash(fullPath))
             {
-                throw new IOException($"{fullPath} konnte nicht in den Papierkorb gelegt werden.");
+                throw new IOException(F("{0} konnte nicht in den Papierkorb gelegt werden.", "{0} couldn’t be moved to the trash.", fullPath));
             }
 
             return;
@@ -54,7 +54,7 @@ public sealed class SystemRecycleBin : IRecycleBin
         var result = SHFileOperation(ref operation);
         if (result != 0 || operation.AnyOperationsAborted)
         {
-            throw new IOException($"{path} konnte nicht in den Papierkorb gelegt werden (Fehler {result}). Ist die Datei geöffnet?");
+            throw new IOException(F("{0} konnte nicht in den Papierkorb gelegt werden (Fehler {1}). Ist die Datei geöffnet?", "{0} couldn’t be moved to the trash (error {1}). Is the file open?", path, result));
         }
     }
 

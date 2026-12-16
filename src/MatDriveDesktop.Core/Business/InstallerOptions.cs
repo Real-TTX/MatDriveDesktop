@@ -77,13 +77,14 @@ public static class InstallerOptions
                 AutomaticUpdatesOption => choices with { AutomaticUpdates = Switch(name, value, Config.AutomaticUpdates) },
                 MinimizeToTrayOption => choices with { MinimizeToTray = Switch(name, value, Config.MinimizeToTray) },
                 FileTypesOption => choices with { FileTypes = FileTypes(value) },
-                _ => throw new BusinessException($"Unbekannte Option „{name}“. Möglich: {DesktopShortcutOption}, {AutostartOption}, {AutomaticUpdatesOption}, {MinimizeToTrayOption}, {FileTypesOption}."),
+                _ => throw new BusinessException(F("Unbekannte Option „{0}“. Möglich: {1}, {2}, {3}, {4}, {5}.", "Unknown option “{0}”. Possible: {1}, {2}, {3}, {4}, {5}.",
+                    name, DesktopShortcutOption, AutostartOption, AutomaticUpdatesOption, MinimizeToTrayOption, FileTypesOption)),
             };
         }
 
         if (action is SetupAction.None or SetupAction.Uninstall && choices != new InstallChoices())
         {
-            throw new BusinessException($"Optionen gelten nur mit {QuietArgument}, {UpdateArgument} oder {ConfigureArgument}.");
+            throw new BusinessException(F("Optionen gelten nur mit {0}, {1} oder {2}.", "Options only apply with {0}, {1} or {2}.", QuietArgument, UpdateArgument, ConfigureArgument));
         }
 
         return new SetupRequest(action, choices, args.Contains(QuietArgument), args.Contains(StartArgument));
@@ -139,7 +140,7 @@ public static class InstallerOptions
         if (Config.DesktopShortcut is not null && choices.DesktopShortcut is { } shortcut && OperatingSystem.IsWindows())
         {
             InstallService.SetDesktopShortcut(shortcut);
-            log(shortcut ? "Desktop-Verknüpfung angelegt" : "Keine Desktop-Verknüpfung");
+            log(shortcut ? T("Desktop-Verknüpfung angelegt", "Desktop shortcut created") : T("Keine Desktop-Verknüpfung", "No desktop shortcut"));
         }
 
         if (Config.Autostart is not null && choices.Autostart is { } autostart)
@@ -147,12 +148,12 @@ public static class InstallerOptions
             if (autostart)
             {
                 AutostartService.WriteEntry(executable);
-                log(OperatingSystem.IsMacOS() ? "Startet bei der Anmeldung" : "Autostart bei der Windows-Anmeldung eingerichtet");
+                log(OperatingSystem.IsMacOS() ? T("Startet bei der Anmeldung", "Starts at sign-in") : T("Autostart bei der Windows-Anmeldung eingerichtet", "Autostart at Windows sign-in set up"));
             }
             else
             {
                 AutostartService.RemoveEntry();
-                log("Kein Autostart");
+                log(T("Kein Autostart", "No autostart"));
             }
         }
 
@@ -161,7 +162,7 @@ public static class InstallerOptions
             try
             {
                 SettingsService.Update(settings => settings with { InstallUpdatesAutomatically = updates });
-                log(updates ? "Updates werden automatisch installiert" : "Updates werden nur angeboten");
+                log(updates ? T("Updates werden automatisch installiert", "Updates are installed automatically") : T("Updates werden nur angeboten", "Updates are only offered"));
             }
             catch (BusinessException exception)
             {
@@ -175,7 +176,7 @@ public static class InstallerOptions
             try
             {
                 SettingsService.Update(settings => settings with { MinimizeToTray = tray });
-                log(tray ? "Läuft nach dem Schließen im Tray weiter" : "Kein Symbol im Tray, Schließen beendet");
+                log(tray ? T("Läuft nach dem Schließen im Tray weiter", "Keeps running in the tray after closing") : T("Kein Symbol im Tray, Schließen beendet", "No icon in the tray, closing quits"));
             }
             catch (BusinessException exception)
             {
@@ -188,14 +189,14 @@ public static class InstallerOptions
     {
         if (offered is null)
         {
-            throw new BusinessException($"{AppInfo.ProductName} bietet „{name}“ nicht an.");
+            throw new BusinessException(F("{0} bietet „{1}“ nicht an.", "{0} doesn’t offer “{1}”.", AppInfo.ProductName, name));
         }
 
         return value.ToLowerInvariant() switch
         {
             "yes" or "true" or "1" or "ja" => true,
             "no" or "false" or "0" or "nein" => false,
-            _ => throw new BusinessException($"{name} erwartet yes oder no, nicht „{value}“."),
+            _ => throw new BusinessException(F("{0} erwartet yes oder no, nicht „{1}“.", "{0} expects yes or no, not “{1}”.", name, value)),
         };
     }
 
@@ -217,8 +218,9 @@ public static class InstallerOptions
             var extension = part.StartsWith('.') ? part : "." + part;
             var offered = Config.FileTypes.FirstOrDefault(type => type.Extension.Equals(extension, StringComparison.OrdinalIgnoreCase))
                           ?? throw new BusinessException(Config.FileTypes.Count == 0
-                              ? $"{AppInfo.ProductName} verknüpft keine Dateitypen."
-                              : $"{AppInfo.ProductName} verknüpft „{extension}“ nicht. Möglich: {string.Join(", ", Config.FileTypes.Select(type => type.Extension))}.");
+                              ? F("{0} verknüpft keine Dateitypen.", "{0} doesn’t associate any file types.", AppInfo.ProductName)
+                              : F("{0} verknüpft „{1}“ nicht. Möglich: {2}.", "{0} doesn’t associate “{1}”. Possible: {2}.", AppInfo.ProductName, extension,
+                                  string.Join(", ", Config.FileTypes.Select(type => type.Extension))));
             if (!types.Contains(offered.Extension))
             {
                 types.Add(offered.Extension);

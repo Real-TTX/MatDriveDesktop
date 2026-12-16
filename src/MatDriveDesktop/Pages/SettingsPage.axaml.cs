@@ -62,7 +62,10 @@ public partial class SettingsPage : UserControl, IDrivePage
         AutoInstallSwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { InstallUpdatesAutomatically = AutoInstallSwitch.IsChecked == true }));
         OnDemandChoice.IsCheckedChanged += (_, _) => ChooseFilesOnDemand(OnDemandChoice, true);
         AllLocalChoice.IsCheckedChanged += (_, _) => ChooseFilesOnDemand(AllLocalChoice, false);
-        IgnoreRow.Description = string.Join(", ", IgnoreRules.Patterns) + " – und Namen, die Windows oder der Server nicht erlauben (< > : \" / \\ | ? *, Punkt oder Leerzeichen am Ende): sie stehen unter Aktivität.";
+        IgnoreRow.Description = string.Join(", ", IgnoreRules.Patterns) + T(" – und Namen, die Windows oder der Server nicht erlauben (< > : \" / \\ | ? *, Punkt oder Leerzeichen am Ende): sie stehen unter Aktivität.",
+            " – and names that Windows or the server don’t allow (< > : \" / \\ | ? *, a dot or a space at the end): they show under Activity.");
+        PolicyText.Text = T("Administratoren können MatDrive per Richtlinie einschränken (LockConfiguration, DisableCloud, DisableUpdates) – unter Windows in HKLM\\SOFTWARE\\Policies\\MatDrive, unter macOS per Konfigurationsprofil info.schmoldt.matdrive.desktop.",
+            "Administrators can restrict MatDrive by policy (LockConfiguration, DisableCloud, DisableUpdates) – on Windows in HKLM\\SOFTWARE\\Policies\\MatDrive, on macOS with the configuration profile info.schmoldt.matdrive.desktop.");
         foreach (var option in IntegrationService.Options())
         {
             var radio = new RadioButton { GroupName = "Integration", Content = option.Title };
@@ -81,7 +84,7 @@ public partial class SettingsPage : UserControl, IDrivePage
 
         foreach (var gigabytes in CacheLimits)
         {
-            CacheLimitChoice.Items.Add(new ComboBoxItem { Content = $"höchstens {gigabytes} GB" });
+            CacheLimitChoice.Items.Add(new ComboBoxItem { Content = F("höchstens {0} GB", "at most {0} GB", gigabytes) });
         }
 
         CacheLimitChoice.SelectionChanged += (_, _) => Apply(() =>
@@ -155,9 +158,9 @@ public partial class SettingsPage : UserControl, IDrivePage
             InstalledVersionText.Text = MatVersion.Value(AppInfo.Version, AppInfo.Channel);
             ChannelText.Text = AppInfo.Channel switch
             {
-                "release" => "Release (Branch main)",
-                "nightly" => "Nightly (Branch dev)",
-                _ => "Lokaler Build – keine Updates",
+                "release" => T("Release (Branch main)", "Release (branch main)"),
+                "nightly" => T("Nightly (Branch dev)", "Nightly (branch dev)"),
+                _ => T("Lokaler Build – keine Updates", "Local build – no updates"),
             };
             LastCheckText.Text = UpdateService.LastCheck is { } last ? Ui.FormatDateTime(last) : "–";
             CheckUpdateButton.IsEnabled = UpdateService.CanUpdate;
@@ -183,11 +186,13 @@ public partial class SettingsPage : UserControl, IDrivePage
         SignInPanel.IsEnabled = !AccessPolicy.IsCloudDisabled && !AccessPolicy.IsConfigurationLocked;
         if (AccessPolicy.IsCloudDisabled)
         {
-            AccountMessage.Show("Von deiner Organisation festgelegt: die Anmeldung an einem Server ist ausgeschaltet (Richtlinie DisableCloud).", InfoSeverity.Warning);
+            AccountMessage.Show(T("Von deiner Organisation festgelegt: die Anmeldung an einem Server ist ausgeschaltet (Richtlinie DisableCloud).",
+                "Set by your organization: signing in to a server is turned off (policy DisableCloud)."), InfoSeverity.Warning);
         }
         else if (account.IsSignedIn && account.IsExpired)
         {
-            AccountMessage.Show("Die Anmeldung ist abgelaufen – bitte neu anmelden. Der Ordner bleibt, wie er ist.", InfoSeverity.Warning);
+            AccountMessage.Show(T("Die Anmeldung ist abgelaufen – bitte neu anmelden. Der Ordner bleibt, wie er ist.",
+                "The sign-in has expired – please sign in again. The folder stays as it is."), InfoSeverity.Warning);
         }
 
         if (!account.IsSignedIn || _signingInAgain)
@@ -226,17 +231,23 @@ public partial class SettingsPage : UserControl, IDrivePage
         var option = IntegrationService.Options().First(o => o.Mode == settings.Integration);
         IntegrationRow.Description = account.IsSignedIn && !SetupService.IsRequired(account)
             ? option.Description
-            : $"{option.Description} Wählbar nach der Anmeldung und der Einrichtung.";
+            : F("{0} Wählbar nach der Anmeldung und der Einrichtung.", "{0} You can choose it after you sign in and finish the setup.", option.Description);
         var appOnly = settings.Integration == IntegrationMode.AppOnly;
         FolderRow.IsVisible = !appOnly;
         OnDemandRow.IsVisible = IgnoreRow.IsVisible = !appOnly;
         var files = SyncService.Files;
         var limit = settings.AppCacheLimitMegabytes * (1L << 20);
         CacheRow.Description = (files is null
-            ? "Dateien, die du in MatDrive öffnest, liegen hier, bis der Platz gebraucht wird."
-            : $"{Ui.FormatSize(files.CacheBytes)} in {Texts.Count(files.Files.Count, "Datei", "Dateien")}" +
-              (files.PendingChanges > 0 ? $", {Texts.Count(files.PendingChanges, "Änderung wartet", "Änderungen warten")} aufs Hochladen" : "") +
-              ". Ältere Dateien gehen, wenn der Platz gebraucht wird; geänderte bleiben, bis sie hochgeladen sind.");
+            ? T("Dateien, die du in MatDrive öffnest, liegen hier, bis der Platz gebraucht wird.", "Files you open in MatDrive lie here until the space is needed.")
+            : $"{Ui.FormatSize(files.CacheBytes)} in {FileCount(files.Files.Count)}" +
+              (files.PendingChanges switch
+              {
+                  0 => "",
+                  1 => T(", 1 Änderung wartet aufs Hochladen", ", 1 change waiting to upload"),
+                  var pending => F(", {0} Änderungen warten aufs Hochladen", ", {0} changes waiting to upload", pending),
+              }) +
+              T(". Ältere Dateien gehen, wenn der Platz gebraucht wird; geänderte bleiben, bis sie hochgeladen sind.",
+                ". Older files go when the space is needed; changed ones stay until they are uploaded."));
         CacheLimitChoice.SelectedIndex = Array.IndexOf(CacheLimits, (int)(limit >> 30)) is >= 0 and var index ? index : -1;
         CacheLimitChoice.IsEnabled = !locked;
         ClearCacheButton.IsEnabled = files is { Files.Count: > 0 };
@@ -267,7 +278,7 @@ public partial class SettingsPage : UserControl, IDrivePage
         if (change.AsksAboutFolder)
         {
             var choice = await ConfirmDialog.ChooseAsync(owner, change.Title, change.Question, change.ConfirmText,
-                ["Ordner behalten – als normale Dateien, nicht mehr verbunden", "Ordner in den Papierkorb legen"]);
+                [T("Ordner behalten – als normale Dateien, nicht mehr verbunden", "Keep the folder – as plain files, no longer connected"), T("Ordner in den Papierkorb legen", "Move the folder to the trash")]);
             if (choice is null)
             {
                 Load();
@@ -291,9 +302,11 @@ public partial class SettingsPage : UserControl, IDrivePage
             await IntegrationService.ChangeAsync(target, folderAfter);
             IntegrationMessage.Show(target switch
             {
-                IntegrationMode.AppOnly => "MatDrive ist jetzt nur in der App: nichts wird abgeglichen, Dateien öffnest du in MatDrive.",
-                IntegrationMode.PlainFolder when change.DownloadFiles > 0 => "MatDrive lädt jetzt herunter, was nur online war – danach ist der Ordner ein normaler Ordner.",
-                _ => $"So erscheint MatDrive jetzt: {IntegrationService.NameOf(target)}.",
+                IntegrationMode.AppOnly => T("MatDrive ist jetzt nur in der App: nichts wird abgeglichen, Dateien öffnest du in MatDrive.",
+                    "MatDrive is now only in the app: nothing is synced, you open files in MatDrive."),
+                IntegrationMode.PlainFolder when change.DownloadFiles > 0 => T("MatDrive lädt jetzt herunter, was nur online war – danach ist der Ordner ein normaler Ordner.",
+                    "MatDrive is now downloading what was online only – then the folder is a plain folder."),
+                _ => F("So erscheint MatDrive jetzt: {0}.", "How MatDrive appears now: {0}.", IntegrationService.NameOf(target)),
             }, InfoSeverity.Success);
         }
         catch (BusinessException exception)
@@ -313,11 +326,16 @@ public partial class SettingsPage : UserControl, IDrivePage
 
         var (removed, kept) = files.Clear();
         IntegrationMessage.Show(kept == 0
-            ? $"Zwischenspeicher geleert ({Texts.Count(removed, "Datei", "Dateien")})."
-            : $"{Texts.Count(removed, "Datei", "Dateien")} entfernt; {Texts.Count(kept, "Datei bleibt", "Dateien bleiben")} (geändert und noch nicht hochgeladen, oder noch geöffnet).",
+            ? F("Zwischenspeicher geleert ({0}).", "Cache cleared ({0}).", FileCount(removed))
+            : F("{0} entfernt; ", "{0} removed; ", FileCount(removed)) + (kept == 1
+                ? T("1 Datei bleibt (geändert und noch nicht hochgeladen, oder noch geöffnet).", "1 file stays (changed and not uploaded yet, or still open).")
+                : F("{0} Dateien bleiben (geändert und noch nicht hochgeladen, oder noch geöffnet).", "{0} files stay (changed and not uploaded yet, or still open).", kept)),
             InfoSeverity.Info);
         Load();
     }
+
+    /// <summary>"1 Datei", "3 Dateien".</summary>
+    private static string FileCount(int count) => count == 1 ? T("1 Datei", "1 file") : F("{0} Dateien", "{0} files", count);
 
     /// <summary>"Dateien auf diesem Computer": what the choice means here and – when the platform could not – why every file lies in the folder.</summary>
     private void LoadLocalMode()
@@ -496,8 +514,9 @@ public partial class SettingsPage : UserControl, IDrivePage
     }
 
     private static string SignedInMessage() => SetupService.IsRequiredNow
-        ? "Angemeldet. Richte jetzt ein, wo dein MatDrive liegt und was abgeglichen wird – vorher wird nichts synchronisiert."
-        : "Angemeldet. Dein MatDrive wird jetzt mit diesem Computer abgeglichen.";
+        ? T("Angemeldet. Richte jetzt ein, wo dein MatDrive liegt und was abgeglichen wird – vorher wird nichts synchronisiert.",
+            "Signed in. Now set up where your MatDrive lies and what is synced – nothing is synced before that.")
+        : T("Angemeldet. Dein MatDrive wird jetzt mit diesem Computer abgeglichen.", "Signed in. Your MatDrive is now synced with this computer.");
 
     private void OnSyncNowClick(object? sender, RoutedEventArgs e) => SyncService.Kick();
 
@@ -521,13 +540,13 @@ public partial class SettingsPage : UserControl, IDrivePage
 
     private async void OnSignOutClick(object? sender, RoutedEventArgs e)
     {
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Abmelden?", LocalModeText.SignOutQuestion(SyncService.LocalMode, SyncService.IsFileProvider, SyncService.IsAppOnly), "Abmelden", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Abmelden?", "Sign out?"), LocalModeText.SignOutQuestion(SyncService.LocalMode, SyncService.IsFileProvider, SyncService.IsAppOnly), T("Abmelden", "Sign out"), isDestructive: true))
         {
             return;
         }
 
         await AccountService.SignOutAsync();
-        AccountMessage.Show("Abgemeldet. Der Ordner ist geblieben.", InfoSeverity.Info);
+        AccountMessage.Show(T("Abgemeldet. Der Ordner ist geblieben.", "Signed out. The folder has stayed."), InfoSeverity.Info);
         LoadAccount();
     }
 
@@ -542,7 +561,7 @@ public partial class SettingsPage : UserControl, IDrivePage
             return;
         }
 
-        var picked = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "MatDrive-Ordner wählen (leer oder neu)", AllowMultiple = false });
+        var picked = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = T("MatDrive-Ordner wählen (leer oder neu)", "Choose the MatDrive folder (empty or new)"), AllowMultiple = false });
         if (picked.Count == 0 || picked[0].TryGetLocalPath() is not { } path)
         {
             return;
@@ -551,7 +570,7 @@ public partial class SettingsPage : UserControl, IDrivePage
         try
         {
             await SyncService.ChangeFolderAsync(path);
-            PageMessage.Show($"MatDrive gleicht jetzt in {path} ab. Der alte Ordner bleibt, wie er ist.", InfoSeverity.Success);
+            PageMessage.Show(F("MatDrive gleicht jetzt in {0} ab. Der alte Ordner bleibt, wie er ist.", "MatDrive now syncs in {0}. The old folder stays as it is.", path), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -607,7 +626,7 @@ public partial class SettingsPage : UserControl, IDrivePage
                 Log.Error("Installing the update failed", exception);
             }
 
-            UpdateMessage.Show($"Das Update ist fehlgeschlagen: {exception.Message}", InfoSeverity.Error);
+            UpdateMessage.Show(F("Das Update ist fehlgeschlagen: {0}", "The update failed: {0}", exception.Message), InfoSeverity.Error);
             InstallUpdateButton.IsEnabled = true;
             CheckUpdateButton.IsEnabled = UpdateService.CanUpdate;
             UpdateProgress.IsVisible = false;

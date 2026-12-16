@@ -79,7 +79,7 @@ internal static class ProcessRunner
         }
         catch (System.ComponentModel.Win32Exception exception)
         {
-            return new ProcessResult(-1, "", $"{Path.GetFileName(fileName)} wurde nicht gefunden ({exception.Message}).");
+            return new ProcessResult(-1, "", F("{0} wurde nicht gefunden ({1}).", "{0} wasn’t found ({1}).", Path.GetFileName(fileName), exception.Message));
         }
 
         // every await in here goes on without the caller's thread (ConfigureAwait(false)): a caller may block that thread waiting for the result

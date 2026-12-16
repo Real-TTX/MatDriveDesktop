@@ -97,22 +97,22 @@ public static class FileListRules
     {
         if (items.Count == 0)
         {
-            return "Nichts ausgewählt.";
+            return T("Nichts ausgewählt.", "Nothing selected.");
         }
 
         if (targetId is { } target && items.FirstOrDefault(i => i.Id == target) is { } self)
         {
-            return $"„{self.Name}“ lässt sich nicht in sich selbst verschieben.";
+            return F("„{0}“ lässt sich nicht in sich selbst verschieben.", "“{0}” can’t be moved into itself.", self.Name);
         }
 
         if (items.FirstOrDefault(i => i.Kind == DriveItemKind.Folder && targetPath.Any(c => c.Id == i.Id)) is { } above)
         {
-            return $"„{above.Name}“ lässt sich nicht in einen Ordner darin verschieben.";
+            return F("„{0}“ lässt sich nicht in einen Ordner darin verschieben.", "“{0}” can’t be moved into a folder inside it.", above.Name);
         }
 
         if (items.Any(i => i.IsTrashed))
         {
-            return "Was im Papierkorb liegt, erst wiederherstellen.";
+            return T("Was im Papierkorb liegt, erst wiederherstellen.", "Restore what is in the trash first.");
         }
 
         return null;

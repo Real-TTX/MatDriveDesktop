@@ -13,7 +13,7 @@ namespace MatDriveDesktop.Dialogs;
 /// <summary>A folder of the server chosen as the target of "Verschieben …": its id (null: the top of My Drive) and the folders above it.</summary>
 public sealed record FolderTarget(long? Id, IReadOnlyList<DriveCrumb> Path)
 {
-    public string Name => Path.Count > 0 ? Path[^1].Name : "Meine Ablage";
+    public string Name => Path.Count > 0 ? Path[^1].Name : T("Meine Ablage", "My Drive");
 }
 
 /// <summary>
@@ -33,28 +33,28 @@ public sealed class FolderPickerDialog : MatWindow
     public FolderPickerDialog(IReadOnlyCollection<long> moving, long? start)
     {
         _moving = [.. moving];
-        Title = "Verschieben nach";
+        Title = T("Verschieben nach", "Move to");
         Width = 560;
         Height = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
         this.Use(BackgroundProperty, "Mat.Surface");
-        _table = new DataTable([new TableColumn("Ordner", new GridLength(1, GridUnitType.Star), row => DataTable.TwoLines(((DriveItem)row).Name, "", "folder"))], "Ordner")
+        _table = new DataTable([new TableColumn(T("Ordner", "Folder"), new GridLength(1, GridUnitType.Star), row => DataTable.TwoLines(((DriveItem)row).Name, "", "folder"))], T("Ordner", "Folders"))
         {
             KeyOf = row => ((DriveItem)row).Id,
-            EmptyText = "Hier liegen keine weiteren Ordner.",
+            EmptyText = T("Hier liegen keine weiteren Ordner.", "There are no more folders here."),
         };
         _table.RowActivated += (_, row) => _ = Open(((DriveItem)row).Id);
-        MoveButton = PageLayout.Primary("arrow-right", "Hierher verschieben");
+        MoveButton = PageLayout.Primary("arrow-right", T("Hierher verschieben", "Move here"));
         MoveButton.Click += (_, _) =>
         {
             _chosen = _current;
             Close();
         };
-        var cancel = new Button { Content = new IconLabel { Icon = "x", Text = "Abbrechen" }, IsCancel = true };
+        var cancel = new Button { Content = new IconLabel { Icon = "x", Text = T("Abbrechen", "Cancel") }, IsCancel = true };
         cancel.Click += (_, _) => Close();
         var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*,Auto"), Margin = new Thickness(24, 22) };
-        body.Children.Add(new TextBlock { Text = "Verschieben nach", FontSize = MatTokens.Type.FsLg, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 10) });
+        body.Children.Add(new TextBlock { Text = T("Verschieben nach", "Move to"), FontSize = MatTokens.Type.FsLg, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 10) });
         Grid.SetRow(_crumbs, 1);
         _crumbs.Margin = new Thickness(0, 0, 0, 10);
         body.Children.Add(_crumbs);
@@ -104,7 +104,7 @@ public sealed class FolderPickerDialog : MatWindow
     private async Task LoadAsync(long? folderId)
     {
         var load = ++_loads;
-        _table.EmptyText = "Lädt …";
+        _table.EmptyText = T("Lädt …", "Loading …");
         _table.Items = [];
         try
         {
@@ -116,7 +116,7 @@ public sealed class FolderPickerDialog : MatWindow
 
             _current = new FolderTarget(folderId, listing.Path);
             _message.Hide();
-            _table.EmptyText = "Hier liegen keine weiteren Ordner.";
+            _table.EmptyText = T("Hier liegen keine weiteren Ordner.", "There are no more folders here.");
             _table.Items = listing.Items.Where(i => i.Kind == DriveItemKind.Folder && !_moving.Contains(i.Id)).Cast<object>().ToList();
             ShowCrumbs();
         }
@@ -130,7 +130,7 @@ public sealed class FolderPickerDialog : MatWindow
     private void ShowCrumbs()
     {
         _crumbs.Children.Clear();
-        var crumbs = new List<(long? Id, string Name)> { (null, "Meine Ablage") };
+        var crumbs = new List<(long? Id, string Name)> { (null, T("Meine Ablage", "My Drive")) };
         crumbs.AddRange(_current.Path.Select(c => ((long?)c.Id, c.Name)));
         for (var index = 0; index < crumbs.Count; index++)
         {

@@ -81,7 +81,7 @@ public sealed class SampleDrive : HttpMessageHandler
             ("GET", ["trash"]) => Json(Page(items.Where(i => i.IsTrashed))),
             ("GET", ["search"]) => Json(Page(items.Where(i => !i.IsTrashed && i.Name.Contains(query.GetValueOrDefault("q") ?? "\u0000", StringComparison.CurrentCultureIgnoreCase)))),
             ("GET", ["quota"]) => Json(new DriveQuota(3_650_000_000, 10_737_418_240, 853_000, 120_000_000, 10_737_418_240, DriveContract.MaxSimpleUploadBytes, DriveContract.ChunkBytes)),
-            _ => Json(new DriveConflict("Im Beispiel ändert sich nichts.", null, null), HttpStatusCode.Forbidden),
+            _ => Json(new DriveConflict(T("Im Beispiel ändert sich nichts.", "Nothing changes in the sample."), null, null), HttpStatusCode.Forbidden),
         };
         return Task.FromResult(response);
     }
@@ -189,7 +189,7 @@ public sealed class SampleDrive : HttpMessageHandler
             .Select(part => part.Split('=', 2))
             .ToDictionary(pair => Uri.UnescapeDataString(pair[0]), pair => pair.Length > 1 ? Uri.UnescapeDataString(pair[1].Replace('+', ' ')) : "", StringComparer.OrdinalIgnoreCase);
 
-    private static HttpResponseMessage NotFound() => Json(new DriveConflict("Nicht gefunden.", null, null), HttpStatusCode.NotFound);
+    private static HttpResponseMessage NotFound() => Json(new DriveConflict(T("Nicht gefunden.", "Not found."), null, null), HttpStatusCode.NotFound);
 
     private static HttpResponseMessage Json<T>(T value, HttpStatusCode status = HttpStatusCode.OK) => new(status)
     {

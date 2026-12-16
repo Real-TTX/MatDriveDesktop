@@ -55,8 +55,9 @@ public static class FilesOnDemand
     public static bool ReleasePending { get; private set; }
 
     /// <summary>The words while the files that were only online come down before the folder becomes a plain folder.</summary>
-    public const string ReleasePendingNote =
-        "Wird ein normaler Ordner: MatDrive lädt zuerst alle Dateien herunter, die bisher nur online waren. Danach verschwindet der Cloud-Ordner aus dem Explorer.";
+    public static string ReleasePendingNote => T(
+        "Wird ein normaler Ordner: MatDrive lädt zuerst alle Dateien herunter, die bisher nur online waren. Danach verschwindet der Cloud-Ordner aus dem Explorer.",
+        "Becoming a plain folder: MatDrive first downloads every file that was online only. Then the cloud folder disappears from Explorer.");
 
     /// <summary>The local side and whether the state database must start from scratch (a release removed files that were only online: they are not "deleted here").</summary>
     internal sealed record ReplicaChoice(ILocalReplica Replica, bool ResetState);
@@ -175,7 +176,7 @@ public static class FilesOnDemand
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
-            log($"Cloud-Ordner konnte nicht vollständig gelöst werden: {exception.Message}");
+            log(F("Cloud-Ordner konnte nicht vollständig gelöst werden: {0}", "The cloud folder couldn’t be fully released: {0}", exception.Message));
         }
     }
 
@@ -188,7 +189,9 @@ public static class FilesOnDemand
 
         var removed = PlaceholderReplica.Detach(folder);
         CloudSyncRoot.Unregister(folder, id);
-        log($"Cloud-Ordner {folder} gelöst ({removed} Dateien, die nur online waren, entfernt; der Rest bleibt)");
+        log(removed == 1
+            ? F("Cloud-Ordner {0} gelöst (1 Datei, die nur online war, entfernt; der Rest bleibt)", "Cloud folder {0} released (1 file that was online only removed; the rest stays)", folder)
+            : F("Cloud-Ordner {0} gelöst ({1} Dateien, die nur online waren, entfernt; der Rest bleibt)", "Cloud folder {0} released ({1} files that were online only removed; the rest stays)", folder, removed));
         return removed;
     }
 

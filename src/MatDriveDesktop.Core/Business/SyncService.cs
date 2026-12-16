@@ -70,8 +70,8 @@ public static class SyncService
             }
 
             return account.IsSignedIn && account.IsExpired
-                ? new SyncStatus(SyncState.SignedOut, "Anmeldung abgelaufen – bitte neu anmelden")
-                : new SyncStatus(SyncState.SignedOut, "Nicht angemeldet");
+                ? new SyncStatus(SyncState.SignedOut, T("Anmeldung abgelaufen – bitte neu anmelden", "Sign-in expired – please sign in again"))
+                : new SyncStatus(SyncState.SignedOut, T("Nicht angemeldet", "Not signed in"));
         }
     }
 
@@ -599,10 +599,10 @@ public static class SyncService
     {
         if (SettingsService.Get().PausedUntil is not { } until || until == DateTimeOffset.MaxValue)
         {
-            return "Pausiert";
+            return T("Pausiert", "Paused");
         }
 
         var local = until.ToLocalTime();
-        return local.Date == DateTime.Today ? $"Pausiert bis {local:HH:mm}" : $"Pausiert bis morgen {local:HH:mm}";
+        return local.Date == DateTime.Today ? F("Pausiert bis {0:t}", "Paused until {0:t}", local) : F("Pausiert bis morgen {0:t}", "Paused until tomorrow {0:t}", local);
     }
 }

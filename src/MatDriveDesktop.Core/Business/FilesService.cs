@@ -63,12 +63,14 @@ public static class FilesService
     public static ServerKind ServerKind => SyncService.SampleForSnapshots?.Drive is not null ? ServerKind.MatCloud : AccountService.Current.Kind;
 
     /// <summary>MatCloud finds people by their exact sign-in name (mostly the address), a standalone MatDrive by the exact e-mail address.</summary>
-    public static string AddressLabel(ServerKind kind) => kind == ServerKind.MatCloud ? "E-Mail-Adresse oder Benutzername" : "E-Mail-Adresse";
+    public static string AddressLabel(ServerKind kind) => kind == ServerKind.MatCloud ? T("E-Mail-Adresse oder Benutzername", "E-mail address or user name") : T("E-Mail-Adresse", "E-mail address");
 
     /// <summary>The hint under the field of the address.</summary>
     public static string AddressHint(ServerKind kind) => kind == ServerKind.MatCloud
-        ? "Genau so, wie sich die Person an der MatCloud anmeldet – meist ihre E-Mail-Adresse. Sie braucht dort ein Konto."
-        : "Die E-Mail-Adresse ihres Kontos auf diesem MatDrive (Groß- und Kleinschreibung egal). Sie braucht dort ein Konto.";
+        ? T("Genau so, wie sich die Person an der MatCloud anmeldet – meist ihre E-Mail-Adresse. Sie braucht dort ein Konto.",
+            "Exactly as the person signs in to the MatCloud – mostly their e-mail address. They need an account there.")
+        : T("Die E-Mail-Adresse ihres Kontos auf diesem MatDrive (Groß- und Kleinschreibung egal). Sie braucht dort ein Konto.",
+            "The e-mail address of their account on this MatDrive (upper and lower case don’t matter). They need an account there.");
 
     // ---- browsing ----
 
@@ -98,7 +100,7 @@ public static class FilesService
         }
 
         return new FolderListing(folder, path, Ordered(items));
-    }, ct, notFound: "Diesen Ordner gibt es auf dem Server nicht mehr.");
+    }, ct, notFound: T("Diesen Ordner gibt es auf dem Server nicht mehr.", "This folder no longer exists on the server."));
 
     /// <summary>The folder as fetched last in this session (shown at once while it is fetched again), or null.</summary>
     public static FolderView? CachedFolder(long? folderId) => FolderCache.Get(folderId);
@@ -185,7 +187,7 @@ public static class FilesService
 
     /// <summary>One item as the server has it now (with <see cref="DriveItem.WebUrl"/> and the folders above it).</summary>
     public static Task<DriveItem> GetItemAsync(long id, CancellationToken ct = default) =>
-        Call(client => client.GetItemAsync(id, ct), ct, notFound: "Dieses Element gibt es auf dem Server nicht mehr.");
+        Call(client => client.GetItemAsync(id, ct), ct, notFound: T("Dieses Element gibt es auf dem Server nicht mehr.", "This item no longer exists on the server."));
 
     // ---- changes ----
 
@@ -224,7 +226,7 @@ public static class FilesService
     {
         if (targetFolderId is { } target && (items.Any(i => i.Id == target) || targetPath?.Any(c => items.Any(i => i.Kind == DriveItemKind.Folder && i.Id == c.Id)) == true))
         {
-            throw new BusinessException("Ein Ordner lässt sich nicht in sich selbst verschieben.");
+            throw new BusinessException(T("Ein Ordner lässt sich nicht in sich selbst verschieben.", "A folder can’t be moved into itself."));
         }
 
         var moved = 0;
@@ -232,7 +234,7 @@ public static class FilesService
         {
             foreach (var item in items.Where(i => i.ParentId != targetFolderId))
             {
-                await Call(client => client.MoveAsync(item.Id, targetFolderId, ct), ct, notFound: $"„{item.Name}“ gibt es nicht mehr – oder der Zielordner fehlt.")
+                await Call(client => client.MoveAsync(item.Id, targetFolderId, ct), ct, notFound: F("„{0}“ gibt es nicht mehr – oder der Zielordner fehlt.", "“{0}” no longer exists – or the target folder is missing.", item.Name))
                     .ConfigureAwait(false);
                 moved++;
             }
@@ -274,7 +276,7 @@ public static class FilesService
     {
         if (FileListRules.DropProblem(items, targetFolderId, targetPath) is { } problem)
         {
-            throw new BusinessException(problem.Replace("verschieben", "kopieren", StringComparison.Ordinal));
+            throw new BusinessException(problem.Replace(T("verschieben", "moved"), T("kopieren", "copied"), StringComparison.Ordinal));
         }
 
         var copies = new List<DriveItem>();
@@ -282,7 +284,7 @@ public static class FilesService
         {
             foreach (var item in items)
             {
-                copies.Add(await Call(client => client.CopyAsync(item.Id, targetFolderId, null, ct), ct, notFound: $"„{item.Name}“ gibt es nicht mehr – oder der Zielordner fehlt.")
+                copies.Add(await Call(client => client.CopyAsync(item.Id, targetFolderId, null, ct), ct, notFound: F("„{0}“ gibt es nicht mehr – oder der Zielordner fehlt.", "“{0}” no longer exists – or the target folder is missing.", item.Name))
                     .ConfigureAwait(false));
             }
         }
@@ -353,7 +355,7 @@ public static class FilesService
     {
         if (items.Any(i => !i.IsTrashed))
         {
-            throw new BusinessException("Endgültig gelöscht wird nur, was im Papierkorb liegt.");
+            throw new BusinessException(T("Endgültig gelöscht wird nur, was im Papierkorb liegt.", "Only what is in the trash can be deleted permanently."));
         }
 
         foreach (var item in items)
@@ -398,7 +400,7 @@ public static class FilesService
 
             if (!Directory.Exists(path))
             {
-                throw new BusinessException($"„{System.IO.Path.GetFileName(path)}“ gibt es nicht.");
+                throw new BusinessException(F("„{0}“ gibt es nicht.", "“{0}” doesn’t exist.", System.IO.Path.GetFileName(path)));
             }
 
             var name = SyncPath.Normalize(System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(path)));
@@ -426,7 +428,7 @@ public static class FilesService
     /// </summary>
     public static async Task<UploadResult> UploadAsync(UploadPlan plan, long? folderId, IProgress<UploadProgress>? progress, Action<UploadedFile>? uploaded, CancellationToken ct = default)
     {
-        var files = SyncService.Files ?? throw new BusinessException("Hochladen geht, sobald MatDrive angemeldet und eingerichtet ist.");
+        var files = SyncService.Files ?? throw new BusinessException(T("Hochladen geht, sobald MatDrive angemeldet und eingerichtet ist.", "Uploading works once MatDrive is signed in and set up."));
         var folderIds = new Dictionary<string, long?>(StringComparer.OrdinalIgnoreCase) { [""] = folderId };
         var touched = new HashSet<long?> { folderId };
         var done = 0;
@@ -479,7 +481,7 @@ public static class FilesService
             Log.Info($"Upload cancelled after {done} of {plan.Files.Count} files");
             return new UploadResult(done, renamed, Cancelled: true);
         }
-        catch (BusinessException exception) when (ct.IsCancellationRequested && exception.Message.StartsWith("Keine Verbindung", StringComparison.Ordinal))
+        catch (BusinessException exception) when (ct.IsCancellationRequested && exception.Message.StartsWith(T("Keine Verbindung", "No connection"), StringComparison.Ordinal))
         {
             return new UploadResult(done, renamed, Cancelled: true);
         }
@@ -499,12 +501,12 @@ public static class FilesService
     {
         if (item.Kind != DriveItemKind.File)
         {
-            throw new BusinessException("Ein Ordner wird auf der Seite geöffnet, nicht in einem Programm.");
+            throw new BusinessException(T("Ein Ordner wird auf der Seite geöffnet, nicht in einem Programm.", "A folder opens on the page, not in a program."));
         }
 
         if (item.IsTrashed)
         {
-            throw new BusinessException("Was im Papierkorb liegt, lässt sich erst nach dem Wiederherstellen öffnen.");
+            throw new BusinessException(T("Was im Papierkorb liegt, lässt sich erst nach dem Wiederherstellen öffnen.", "What is in the trash can only be opened after restoring it."));
         }
 
         if (LocalStateOf(item) is { Presence: LocalPresence.Here or LocalPresence.OnlineOnly, FullPath: { } local } && File.Exists(local))
@@ -512,7 +514,7 @@ public static class FilesService
             return new OpenResult(local, IsLocal: true, IsOffline: false);
         }
 
-        var files = SyncService.Files ?? throw new BusinessException("Öffnen geht, sobald MatDrive angemeldet und eingerichtet ist.");
+        var files = SyncService.Files ?? throw new BusinessException(T("Öffnen geht, sobald MatDrive angemeldet und eingerichtet ist.", "Opening works once MatDrive is signed in and set up."));
         var opened = await files.OpenAsync(item, ct).ConfigureAwait(false);
         return new OpenResult(opened.Path, IsLocal: false, opened.IsOffline);
     }
@@ -522,7 +524,8 @@ public static class FilesService
     {
         if (item.Kind != DriveItemKind.File)
         {
-            throw new BusinessException("Herunterladen geht für Dateien – einen Ordner holt „Auswahl“ (oder der Browser als ZIP).");
+            throw new BusinessException(T("Herunterladen geht für Dateien – einen Ordner holt „Auswahl“ (oder der Browser als ZIP).",
+                "Download works for files – a folder comes through “Selection” (or the browser as a ZIP)."));
         }
 
         await SaveAsync(target, (client, stream) => client.DownloadAsync(item.Id, stream, 0, null, ct), ct).ConfigureAwait(false);
@@ -553,12 +556,12 @@ public static class FilesService
     {
         if (items.Count == 0)
         {
-            throw new BusinessException("Nichts ausgewählt.");
+            throw new BusinessException(T("Nichts ausgewählt.", "Nothing selected."));
         }
 
         if (items.Any(i => i.IsTrashed))
         {
-            throw new BusinessException("Was im Papierkorb liegt, lässt sich erst nach dem Wiederherstellen herausziehen.");
+            throw new BusinessException(T("Was im Papierkorb liegt, lässt sich erst nach dem Wiederherstellen herausziehen.", "What is in the trash can only be dragged out after restoring it."));
         }
 
         var cache = SyncService.SampleForSnapshots?.Drive is null ? SyncService.Files : null;
@@ -636,7 +639,8 @@ public static class FilesService
         Log.Info($"A drag out of the app: {items.Count} items, {downloaded} bytes downloaded for it");
         return new ExportResult(paths.OfType<string>().ToList(), downloaded);
 
-        static BusinessException TooLarge() => new($"Zum Herausziehen zu groß (mehr als {ExportLimit / 1024 / 1024} MB, die erst geladen werden müssten) – nutze „Herunterladen …“ oder „Auswahl“.");
+        static BusinessException TooLarge() => new(F("Zum Herausziehen zu groß (mehr als {0} MB, die erst geladen werden müssten) – nutze „Herunterladen …“ oder „Auswahl“.",
+            "Too large to drag out (more than {0} MB that would have to be downloaded first) – use “Download …” or “Selection”.", ExportLimit / 1024 / 1024));
 
         async Task<long> CollectAsync(long folderId, string relative, List<(DriveItem, string)> content, List<string> dirs, long total, CancellationToken token)
         {
@@ -722,7 +726,8 @@ public static class FilesService
 
     // ---- sharing ----
 
-    private const string NotShareable = "Freigeben lassen sich nur eigene Dateien und Ordner, die nicht im Papierkorb liegen.";
+    private static string NotShareable => T("Freigeben lassen sich nur eigene Dateien und Ordner, die nicht im Papierkorb liegen.",
+        "Only your own files and folders that aren’t in the trash can be shared.");
 
     /// <summary>The links and people of an item.</summary>
     public static Task<DriveShares> GetSharesAsync(long itemId, CancellationToken ct = default) =>
@@ -738,7 +743,7 @@ public static class FilesService
         var password = string.IsNullOrEmpty(options.Password) ? null : options.Password;
         if (password is not null && password.Length < MinPasswordLength)
         {
-            throw new BusinessException($"Das Passwort braucht mindestens {MinPasswordLength} Zeichen.", "password");
+            throw new BusinessException(F("Das Passwort braucht mindestens {0} Zeichen.", "The password needs at least {0} characters.", MinPasswordLength), "password");
         }
 
         DateTimeOffset? expires = null;
@@ -746,7 +751,7 @@ public static class FilesService
         {
             if (day.Date < today.Date)
             {
-                throw new BusinessException("Der Tag liegt in der Vergangenheit.", "expiresAt");
+                throw new BusinessException(T("Der Tag liegt in der Vergangenheit.", "The day is in the past."), "expiresAt");
             }
 
             var end = DateTime.SpecifyKind(day.Date.AddDays(1).AddSeconds(-1), DateTimeKind.Local);
@@ -755,13 +760,13 @@ public static class FilesService
 
         if (options.AllowUpload && !isFolder)
         {
-            throw new BusinessException("Hochladen über den Link geht nur bei Ordnern.", "allowUpload");
+            throw new BusinessException(T("Hochladen über den Link geht nur bei Ordnern.", "Uploads through the link only work for folders."), "allowUpload");
         }
 
         var note = string.IsNullOrWhiteSpace(options.Note) ? null : options.Note.Trim();
         if (note is { Length: > MaxNoteLength })
         {
-            throw new BusinessException($"Die Notiz darf höchstens {MaxNoteLength} Zeichen haben.", "note");
+            throw new BusinessException(F("Die Notiz darf höchstens {0} Zeichen haben.", "The note can have at most {0} characters.", MaxNoteLength), "note");
         }
 
         return new DriveLinkRequest(password, options.RemovePassword && password is null, expires, options.AllowUpload, options.AllowDownload, note);
@@ -777,7 +782,7 @@ public static class FilesService
     public static Task<DriveLink> ChangeLinkAsync(DriveItem item, DriveLink link, LinkOptions options, CancellationToken ct = default)
     {
         var request = LinkRequest(options, item.Kind == DriveItemKind.Folder, AppClock.Today);
-        return Call(client => client.ChangeLinkAsync(item.Id, link.Id, request, ct), ct, notFound: "Diesen Link gibt es nicht mehr.");
+        return Call(client => client.ChangeLinkAsync(item.Id, link.Id, request, ct), ct, notFound: T("Diesen Link gibt es nicht mehr.", "This link no longer exists."));
     }
 
     /// <summary>The link goes – its address stops working at once.</summary>
@@ -786,7 +791,7 @@ public static class FilesService
         await client.DeleteLinkAsync(item.Id, link.Id, ct).ConfigureAwait(false);
         Log.Info($"A link of item {item.Id} was deleted");
         return true;
-    }, ct, notFound: "Diesen Link gibt es nicht mehr.");
+    }, ct, notFound: T("Diesen Link gibt es nicht mehr.", "This link no longer exists."));
 
     /// <summary>Shares the item with the account of exactly that address (MatCloud: sign-in name) – see <see cref="AddressLabel"/>.</summary>
     public static Task<DriveSharePerson> AddPersonAsync(DriveItem item, string address, DriveShareRole role, CancellationToken ct = default)
@@ -794,32 +799,34 @@ public static class FilesService
         var email = (address ?? "").Trim();
         if (email.Length == 0)
         {
-            throw new BusinessException(ServerKind == ServerKind.MatCloud ? "Bitte die E-Mail-Adresse oder den Benutzernamen eingeben." : "Bitte die E-Mail-Adresse eingeben.", "email");
+            throw new BusinessException(ServerKind == ServerKind.MatCloud
+                ? T("Bitte die E-Mail-Adresse oder den Benutzernamen eingeben.", "Please enter the e-mail address or user name.")
+                : T("Bitte die E-Mail-Adresse eingeben.", "Please enter the e-mail address."), "email");
         }
 
         if (!Enum.IsDefined(role))
         {
-            throw new BusinessException("Diese Rolle gibt es nicht.", "role");
+            throw new BusinessException(T("Diese Rolle gibt es nicht.", "This role doesn’t exist."), "role");
         }
 
         return Call(client => client.ShareWithAsync(item.Id, new DriveShareRequest(email, role), ct), ct, conflictField: "email", fieldOf400: "email");
     }
 
     public static Task<DriveSharePerson> ChangeRoleAsync(DriveItem item, DriveSharePerson person, DriveShareRole role, CancellationToken ct = default) =>
-        Call(client => client.ChangeShareAsync(item.Id, person.Id, role, ct), ct, notFound: "Mit dieser Person ist das Element nicht mehr geteilt.");
+        Call(client => client.ChangeShareAsync(item.Id, person.Id, role, ct), ct, notFound: T("Mit dieser Person ist das Element nicht mehr geteilt.", "The item is no longer shared with this person."));
 
     /// <summary>The sharing with the person ends (the item leaves "Geteilt mit mir" of that person).</summary>
     public static Task RemovePersonAsync(DriveItem item, DriveSharePerson person, CancellationToken ct = default) => Call(async client =>
     {
         await client.RemoveShareAsync(item.Id, person.Id, ct).ConfigureAwait(false);
         return true;
-    }, ct, notFound: "Mit dieser Person ist das Element nicht mehr geteilt.");
+    }, ct, notFound: T("Mit dieser Person ist das Element nicht mehr geteilt.", "The item is no longer shared with this person."));
 
     // ---- versions ----
 
     /// <summary>The versions of a file, newest first (never cached: the server thins old ones out).</summary>
     public static async Task<IReadOnlyList<DriveVersion>> VersionsAsync(long itemId, CancellationToken ct = default) =>
-        (await Call(client => client.GetVersionsAsync(itemId, ct), ct, notFound: "Diese Datei gibt es auf dem Server nicht mehr.").ConfigureAwait(false)).Versions;
+        (await Call(client => client.GetVersionsAsync(itemId, ct), ct, notFound: T("Diese Datei gibt es auf dem Server nicht mehr.", "This file no longer exists on the server.")).ConfigureAwait(false)).Versions;
 
     /// <summary>"Name (Version 3).ext" – the name of the read-only copy of a version.</summary>
     public static string VersionFileName(string name, int number)
@@ -854,7 +861,8 @@ public static class FilesService
         }
 
         await SaveAsync(target, (client, stream) => client.DownloadVersionAsync(item.Id, version.Id, stream, null, ct), ct,
-            notFound: "Diese Fassung lässt sich nicht laden – liegt die Datei im Papierkorb? Dann erst wiederherstellen.").ConfigureAwait(false);
+            notFound: T("Diese Fassung lässt sich nicht laden – liegt die Datei im Papierkorb? Dann erst wiederherstellen.",
+                "This version can’t be loaded – is the file in the trash? Then restore it first.")).ConfigureAwait(false);
         File.SetLastWriteTimeUtc(target, (version.ModifiedAt ?? version.CreatedAt).UtcDateTime);
         File.SetAttributes(target, FileAttributes.ReadOnly);
         Log.Info($"Version {version.Number} of {item.Name} opened read-only ({version.Size} bytes)");
@@ -864,17 +872,18 @@ public static class FilesService
     /// <summary>"Speichern unter …" of a version.</summary>
     public static async Task SaveVersionAsAsync(DriveItem item, DriveVersion version, string target, CancellationToken ct = default) =>
         await SaveAsync(target, (client, stream) => client.DownloadVersionAsync(item.Id, version.Id, stream, null, ct), ct,
-            notFound: "Diese Fassung lässt sich nicht laden – liegt die Datei im Papierkorb? Dann erst wiederherstellen.").ConfigureAwait(false);
+            notFound: T("Diese Fassung lässt sich nicht laden – liegt die Datei im Papierkorb? Dann erst wiederherstellen.",
+                "This version can’t be loaded – is the file in the trash? Then restore it first.")).ConfigureAwait(false);
 
     /// <summary>"Wiederherstellen": the version's bytes become a new version (the history stays whole); the current one changes nothing.</summary>
     public static async Task<DriveItem> RestoreVersionAsync(DriveItem item, DriveVersion version, CancellationToken ct = default)
     {
         if (version.IsCurrent)
         {
-            throw new BusinessException("Das ist schon die aktuelle Fassung.");
+            throw new BusinessException(T("Das ist schon die aktuelle Fassung.", "This is already the current version."));
         }
 
-        var restored = await Call(client => client.RestoreVersionAsync(item.Id, version.Id, ct), ct, notFound: "Diese Fassung gibt es nicht mehr.").ConfigureAwait(false);
+        var restored = await Call(client => client.RestoreVersionAsync(item.Id, version.Id, ct), ct, notFound: T("Diese Fassung gibt es nicht mehr.", "This version no longer exists.")).ConfigureAwait(false);
         Log.Info($"Version {version.Number} of {item.Name} restored as version {restored.Version}");
         Changed(item.ParentId);
         return restored;
@@ -902,7 +911,7 @@ public static class FilesService
         var trimmed = SyncPath.Normalize((name ?? "").Trim());
         if (trimmed.Length == 0)
         {
-            throw new BusinessException("Bitte einen Namen eingeben.", "name");
+            throw new BusinessException(T("Bitte einen Namen eingeben.", "Please enter a name."), "name");
         }
 
         if (NameRules.Problem(trimmed) is { } problem)
@@ -931,10 +940,10 @@ public static class FilesService
         var account = AccountService.Current;
         if (!account.IsSignedIn)
         {
-            throw new BusinessException("Nicht angemeldet – bitte erst anmelden.");
+            throw new BusinessException(T("Nicht angemeldet – bitte erst anmelden.", "Not signed in – please sign in first."));
         }
 
-        return AccountService.CreateClient(account) ?? throw new BusinessException("Die Anmeldung ist nicht mehr da – bitte neu anmelden.");
+        return AccountService.CreateClient(account) ?? throw new BusinessException(T("Die Anmeldung ist nicht mehr da – bitte neu anmelden.", "The sign-in is gone – please sign in again."));
     }
 
     /// <summary>
@@ -950,7 +959,8 @@ public static class FilesService
         }
         catch (DriveApiException exception) when (exception.IsUnauthorized)
         {
-            throw new BusinessException("Die Anmeldung ist abgelaufen – bitte unter Einstellungen › Konto neu anmelden.");
+            throw new BusinessException(CoreLanguage.T("Die Anmeldung ist abgelaufen – bitte unter Einstellungen › Konto neu anmelden.",
+                "The sign-in has expired – please sign in again under Settings › Account."));
         }
         catch (DriveApiException exception) when (exception.IsNotFound && exception.Field is null && notFound is not null)
         {
@@ -958,7 +968,7 @@ public static class FilesService
         }
         catch (DriveApiException exception) when (exception.Status == HttpStatusCode.Forbidden)
         {
-            throw new BusinessException($"Der Server erlaubt das nicht ({exception.Message}).");
+            throw new BusinessException(CoreLanguage.F("Der Server erlaubt das nicht ({0}).", "The server doesn’t allow that ({0}).", exception.Message));
         }
         catch (DriveApiException exception)
         {
@@ -972,7 +982,7 @@ public static class FilesService
         }
         catch (Exception exception) when (exception is HttpRequestException or TimeoutException || exception is TaskCanceledException && !ct.IsCancellationRequested)
         {
-            throw new BusinessException($"Keine Verbindung zum Server ({exception.Message}).");
+            throw new BusinessException(CoreLanguage.F("Keine Verbindung zum Server ({0}).", "No connection to the server ({0}).", exception.Message));
         }
     }
 
@@ -999,12 +1009,12 @@ public static class FilesService
         catch (IOException exception) when (exception is not HttpIOException)
         {
             TryDelete(part);
-            throw new BusinessException($"„{System.IO.Path.GetFileName(full)}“ ließ sich nicht schreiben: {exception.Message}");
+            throw new BusinessException(F("„{0}“ ließ sich nicht schreiben: {1}", "“{0}” couldn’t be written: {1}", System.IO.Path.GetFileName(full), exception.Message));
         }
         catch (UnauthorizedAccessException exception)
         {
             TryDelete(part);
-            throw new BusinessException($"„{System.IO.Path.GetFileName(full)}“ ließ sich nicht schreiben: {exception.Message}");
+            throw new BusinessException(F("„{0}“ ließ sich nicht schreiben: {1}", "“{0}” couldn’t be written: {1}", System.IO.Path.GetFileName(full), exception.Message));
         }
         catch
         {

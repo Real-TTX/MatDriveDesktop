@@ -199,7 +199,7 @@ public sealed class DriveClient : IDisposable
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         if (offset > 0 && response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
         {
-            throw new DriveApiException(response.StatusCode, "Der Teil der Datei passt nicht mehr.");
+            throw new DriveApiException(response.StatusCode, T("Der Teil der Datei passt nicht mehr.", "The part of the file no longer fits."));
         }
 
         await ThrowIfFailedAsync(response, ct);
@@ -345,7 +345,7 @@ public sealed class DriveClient : IDisposable
         using var response = await _http.SendAsync(request, timeout.Token);
         await ThrowIfFailedAsync(response, timeout.Token);
         return await response.Content.ReadFromJsonAsync<T>(Json, timeout.Token)
-               ?? throw new DriveApiException(response.StatusCode, "Der Server hat eine leere Antwort geschickt.");
+               ?? throw new DriveApiException(response.StatusCode, Infrastructure.CoreLanguage.T("Der Server hat eine leere Antwort geschickt.", "The server sent an empty answer."));
     }
 
     /// <summary>An answer that is no success becomes a <see cref="DriveApiException"/> with the message, the field and the current item of the body.</summary>
@@ -375,14 +375,14 @@ public sealed class DriveClient : IDisposable
 
     private static string DefaultMessage(HttpStatusCode status) => (int)status switch
     {
-        401 => "Die Anmeldung ist abgelaufen.",
-        403 => "Der Server erlaubt das nicht.",
-        404 => "Nicht gefunden.",
-        409 => "Der Name ist schon vergeben.",
-        412 => "Die Datei wurde inzwischen geändert.",
-        413 => "Die Datei ist zu groß.",
-        507 => "Der Speicherplatz ist voll.",
-        _ => $"Der Server antwortet mit {(int)status} {status}.",
+        401 => T("Die Anmeldung ist abgelaufen.", "Your sign-in has expired."),
+        403 => T("Der Server erlaubt das nicht.", "The server doesn’t allow this."),
+        404 => T("Nicht gefunden.", "Not found."),
+        409 => T("Der Name ist schon vergeben.", "The name is already taken."),
+        412 => T("Die Datei wurde inzwischen geändert.", "The file has been changed in the meantime."),
+        413 => T("Die Datei ist zu groß.", "The file is too large."),
+        507 => T("Der Speicherplatz ist voll.", "Your storage is full."),
+        _ => F("Der Server antwortet mit {0} {1}.", "The server answers with {0} {1}.", (int)status, status),
     };
 
     private static JsonContent JsonBody<T>(T value) => JsonContent.Create(value, options: Json);

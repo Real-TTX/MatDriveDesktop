@@ -46,20 +46,20 @@ public static class FolderRules
         var full = Normalize(folder);
         if (Path.GetPathRoot(full) is { } root && Same(Path.TrimEndingDirectorySeparator(root), full))
         {
-            throw Refused("Ein ganzes Laufwerk kann nicht der MatDrive-Ordner sein.");
+            throw Refused(T("Ein ganzes Laufwerk kann nicht der MatDrive-Ordner sein.", "A whole drive can’t be the MatDrive folder."));
         }
 
         var data = Normalize(AppPaths.DataDirectory);
         if (IsAtOrInside(full, data) || IsInside(data, full))
         {
-            throw Refused("Der Ordner darf nicht im Datenordner von MatDrive liegen (oder ihn enthalten).");
+            throw Refused(T("Der Ordner darf nicht im Datenordner von MatDrive liegen (oder ihn enthalten).", "The folder can’t be inside MatDrive’s data folder (or contain it)."));
         }
 
         foreach (var (system, exactly) in SystemFolders())
         {
             if (exactly ? Same(full, system) : IsAtOrInside(full, system) || IsInside(system, full))
             {
-                throw Refused($"{full} ist ein Ordner des Systems – bitte einen eigenen Ordner wählen, z. B. {AccountService.DefaultFolder}.");
+                throw Refused(F("{0} ist ein Ordner des Systems – bitte einen eigenen Ordner wählen, z. B. {1}.", "{0} is a system folder – please choose a folder of your own, e.g. {1}.", full, AccountService.DefaultFolder));
             }
         }
 
@@ -67,15 +67,19 @@ public static class FolderRules
         {
             if (IsAtOrInside(full, other) || IsInside(other, full))
             {
-                throw Refused($"Der Ordner liegt in einem anderen Cloud-Ordner ({other}) oder enthält ihn – zwei Programme würden dieselben Dateien abgleichen.");
+                throw Refused(F("Der Ordner liegt in einem anderen Cloud-Ordner ({0}) oder enthält ihn – zwei Programme würden dieselben Dateien abgleichen.",
+                    "The folder is inside another cloud folder ({0}) or contains it – two programs would sync the same files.", other));
             }
         }
 
         var entries = CountEntries(full);
         var merge = entries == 0
             ? null
-            : $"Der Ordner ist nicht leer ({entries} {(entries == 1 ? "Element" : "Elemente")}): sein Inhalt wird mit deinem MatDrive zusammengeführt – gleiche Dateien werden " +
-              "erkannt, alles andere wird hochgeladen. Haben eine Datei hier und eine auf dem Server denselben Namen, aber verschiedenen Inhalt, bleiben beide (Konfliktkopie).";
+            : F("Der Ordner ist nicht leer ({0} {1}): sein Inhalt wird mit deinem MatDrive zusammengeführt – gleiche Dateien werden " +
+                "erkannt, alles andere wird hochgeladen. Haben eine Datei hier und eine auf dem Server denselben Namen, aber verschiedenen Inhalt, bleiben beide (Konfliktkopie).",
+                "The folder isn’t empty ({0} {1}): its content is merged with your MatDrive – equal files are recognized, everything else is uploaded. " +
+                "If a file here and one on the server have the same name but different content, both stay (conflict copy).",
+                entries, entries == 1 ? T("Element", "item") : T("Elemente", "items"));
         string? onDemand = null;
         if (OperatingSystem.IsWindows() || PlatformForTests is not null)
         {
@@ -92,7 +96,7 @@ public static class FolderRules
     {
         if (string.IsNullOrWhiteSpace(folder) || !Path.IsPathFullyQualified(folder))
         {
-            throw Refused("Bitte einen vollständigen Pfad angeben.");
+            throw Refused(T("Bitte einen vollständigen Pfad angeben.", "Please enter a full path."));
         }
 
         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder.Trim()));
@@ -139,7 +143,7 @@ public static class FolderRules
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw Refused($"Der Ordner kann nicht gelesen werden: {exception.Message}");
+            throw Refused(F("Der Ordner kann nicht gelesen werden: {0}", "The folder can’t be read: {0}", exception.Message));
         }
     }
 

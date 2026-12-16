@@ -9,7 +9,8 @@ as the person's **My Drive**, on a **MatCloud** (`https://matcloud.info` or self
 MatDrive** (sibling repository `../MatDrive`). **Tray-first**: started at sign-in with `--autostart`, hidden in the tray / menu bar; the window (Übersicht,
 Dateien, Aktivität, Auswahl, Einstellungen, Info) is opened from there. Sharing (links, people), old versions and the whole drive are in the app ("Dateien")
 and – Windows "Im Explorer", macOS File Provider – in the Explorer's / Finder's context menu. The spec is [docs/DESIGN.md](docs/DESIGN.md) (owner, 14.12.2026). Product name in the UI:
-**MatDrive** ("MatDrive Desktop" only under Info). UI language German; code, comments and identifiers English.
+**MatDrive** ("MatDrive Desktop" only under Info). UI in **German and English** (MatDesign docs/LANGUAGES.md): the system decides, the setting Sprache/Language
+(Einstellungen › Allgemein) overrides it at the next start; code, comments and identifiers English.
 
 Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop** (the desktop toolkit of MatDesign), SQLite (Microsoft.Data.Sqlite, the state database).
 The app follows MatDesign's rules DESK, TRAY and SETUP. The scaffolding (setup, updates, autostart, tray, self test, snapshots, CI, branding pipeline) comes from
@@ -221,7 +222,7 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
   `ASPNETCORE_ENVIRONMENT=Development`, `ConnectionStrings__Default`, `DataDirectory`) against a throwaway Postgres on ve-docker-2
   (`docker run -d --name mddesk-e2e-pg … -p 10.10.238.204:15562:5432 postgres:17`, removed afterwards); account `admin@example.com` / `Start12345` (the first
   registration). Passed on 14.12.2026 against MatDrive dev `ead9c7e` (feed, wait, device sign-in).
-- **Snapshots:** `dotnet run --project src/MatDriveDesktop -- --snapshot docs/images` draws every window headless (light, dark, 1x) from `SampleData` (Anna at
+- **Snapshots:** `dotnet run --project src/MatDriveDesktop -- --snapshot docs/images [--language en]` draws every window headless (light, dark, 1x) from `SampleData` (Anna at
   matcloud.info, two transfers, the last changes, one refused name) with the clock 30.11.2026 14:32, version 1.0.0, computer ANNA-PC: `setup-*`,
   `main-{overview,files,files-drop,files-upload,activity,selection,account,folder,settings,about,folded,massdelete,apponly,apponly-settings,signin,signin-code,setuprequired}`,
   `wizard-{integration,folder,selection,files,summary,summary-apponly}`, `dialog-{share,share-people,versions}` (`SampleDrive`)
@@ -235,7 +236,19 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
 - **The MatCloud contract** (`src/MatDriveDesktop.Core/MatCloud/`, 1.34.0: sharing, `webUrl`, versions with origin) is a COPY: never edit it here. Change it in MatCloud and copy it again with
   `node ../MatCloud/tools/contract-copy.js src/MatDriveDesktop.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it. Only the routes a
   standalone MatDrive has alone (device sign-in, info) are MatDrive Desktop's own (`Drive/DriveModels.cs`).
-- **MatDesktop** (`src/MatDriveDesktop/MatDesktop/`) is a COPY from MatDesign (0.5.3, `node ../MatDesign/tools/matdesktop-copy.js src/MatDriveDesktop` from its dev):
+- **Texts: German and English.** Every text a person reads is a pair, German first: `T("Speichern", "Save")` / `F("{0} Dateien", "{0} files", n)` in
+  `src/MatDriveDesktop` (global static using of `MatDesktop.MatLanguage`; `MatLanguage.T` in a generic class with a type parameter `T`), the same in
+  `src/MatDriveDesktop.Core` (`CoreLanguage`; `CoreLanguage.T` in a generic method), `{mat:T Speichern, Save}` in AXAML, `Texts.Count(n, de1, deN, en1, enN)` for
+  plurals. `App.ApplyLanguage` (in `App.Initialize`, from `AppSettings.Language`; `App.LanguageForTests` first) sets the cultures of the process; `Program.Main`
+  starts with `MatRestart.WaitForPrevious`; "Jetzt neu starten" = `App.Restart`. Data stays as it is: the person's files and folders (also Anna's sample drive),
+  the conflict-copy name on the disk and the server (`Name (Konflikt von <PC> yyyy-MM-dd HHmm).ext`), version copies `Name (Version n).ext`, part files,
+  Cloud Files / File Provider identities, registry keys, the device name sent to the server, `installer.json`, logs and problem reports. The Explorer's context
+  menu labels (MUIVerb) follow the language (written at each start); a new folder made in the app is "Neuer Ordner" / "New folder". The notification "Speicherplatz
+  voll" reads `SyncStatus.QuotaFull`, never the message. Never change the German text of a pair without the tests (they read German: `GermanTexts` pins the words
+  and de-DE formats; `MATDRIVE_TEST_SYSTEM_CULTURE=en-US` plays an English CI runner – run the tests once with it before a push); `LanguageTests` opens every
+  page, settings tab, the setup's steps, Freigeben, Versionen, the sign-in and the tray menu in English and fails for a German word. Snapshots: `--language en`
+  draws them in English (German without it); the self test runs in German.
+- **MatDesktop** (`src/MatDriveDesktop/MatDesktop/`) is a COPY from MatDesign (0.6.1, `node ../MatDesign/tools/matdesktop-copy.js src/MatDriveDesktop` from its dev):
   never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`. The macOS menu of the program is MatDesktop's (`MatAppMenu.Install` in `App.Initialize`).
 - Icons: `cd tools && npm install && node render-icons.js` renders `branding/*.svg` (copies of `../MatDrive/docs/logo`: `icon.svg` = matdrive-mark,
   `icon-bleed.svg` = maskable, `icon-tray.svg` = mono, `logo-full.svg`) into `branding/png` and `src/MatDriveDesktop/Assets` with Playwright's headless shell
@@ -279,7 +292,7 @@ src/MatDriveDesktop            (Avalonia app, MatDrive.exe)
                                PersonRow), VersionsDialog, FolderPickerDialog, InputDialog,
                                SyncSetupWindow (the setup after the sign-in) and SetupCoordinator (one at a time)
   TrayBehavior, UpdateCoordinator, UiWatchdog, Ui, Texts, Snapshot, SelfTest
-tests/MatDriveDesktop.Tests    EngineTests, AccountTests, SetupTests, SetupUiTests, AppFilesTests, FilesTests, FilesUiTests, FileListTests, FileListUiTests, IntegrationTests, IntegrationUiTests, UiTests, PlatformTests, UpdateChannelTests, CloudFilesTests, FileProviderTests (+ FakeFpctl),
+tests/MatDriveDesktop.Tests    EngineTests, AccountTests, SetupTests, SetupUiTests, AppFilesTests, FilesTests, FilesUiTests, FileListTests, FileListUiTests, IntegrationTests, IntegrationUiTests, UiTests, PlatformTests, UpdateChannelTests, CloudFilesTests, FileProviderTests (+ FakeFpctl), LanguageTests, GermanTexts,
                                LiveServerTests; FakeDriveServer (+ shares, links, people, versions, trash, star, search), TestData (+ TestComputer, FolderRecycleBin,
                                FakeRegistry)
 ```

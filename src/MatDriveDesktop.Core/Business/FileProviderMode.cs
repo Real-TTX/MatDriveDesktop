@@ -14,11 +14,14 @@ public static class FileProviderMode
     /// <summary>System Settings › General › Login Items &amp; Extensions (the File Providers are listed there).</summary>
     public const string SettingsUrl = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension";
 
-    public const string EnableHint = "MatDrive im Finder einschalten: Systemeinstellungen › Allgemein › Anmeldeobjekte & Erweiterungen › Datei-Anbieter";
+    public static string EnableHint => T("MatDrive im Finder einschalten: Systemeinstellungen › Allgemein › Anmeldeobjekte & Erweiterungen › Datei-Anbieter",
+        "Turn on MatDrive in the Finder: System Settings › General › Login Items & Extensions › File Providers");
 
-    public const string FinderDescription =
+    public static string FinderDescription => T(
         "Der Finder zeigt MatDrive unter „Orte“. Dateien werden erst beim Öffnen geladen; Rechtsklick › „Herunterladen“ hält eine Datei oder einen Ordner auf " +
-        "diesem Mac, „Download entfernen“ gibt den Platz wieder frei.";
+        "diesem Mac, „Download entfernen“ gibt den Platz wieder frei.",
+        "The Finder shows MatDrive under “Locations”. Files are downloaded only when you open them; right-click › “Download Now” keeps a file or a folder on " +
+        "this Mac, “Remove Download” frees the space again.");
 
     private static readonly object Gate = new();
     private static (string? Helper, bool Usable)? _probe;

@@ -116,7 +116,7 @@ public sealed class FileList : Grid
         _loading.Themed("MatProgress");
         _loading.Height = 3;
         _loading.MinHeight = 3;
-        AutomationProperties.SetName(_loading, "Lädt");
+        AutomationProperties.SetName(_loading, T("Lädt", "Loading"));
         SetRow(_loading, 1);
         Children.Add(_loading);
 
@@ -734,12 +734,12 @@ public sealed class FileList : Grid
         Add(0, "Name", FileSortColumn.Name, HorizontalAlignment.Left);
         if (_showPresence)
         {
-            Add(1, "Hier", null, HorizontalAlignment.Left);
+            Add(1, T("Hier", "Here"), null, HorizontalAlignment.Left);
         }
 
-        Add(2, "Geändert", FileSortColumn.Modified, HorizontalAlignment.Right);
-        Add(3, "Von", null, HorizontalAlignment.Left);
-        Add(4, "Größe", FileSortColumn.Size, HorizontalAlignment.Right);
+        Add(2, T("Geändert", "Modified"), FileSortColumn.Modified, HorizontalAlignment.Right);
+        Add(3, T("Von", "By"), null, HorizontalAlignment.Left);
+        Add(4, T("Größe", "Size"), FileSortColumn.Size, HorizontalAlignment.Right);
         HeaderButtons = buttons;
         Sort = _sort;
 
@@ -754,8 +754,8 @@ public sealed class FileList : Grid
                 var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { label, icon } };
                 var button = new Button { Content = content, Padding = new Thickness(0), MinHeight = 0, Height = 22, HorizontalAlignment = alignment, Cursor = new Cursor(StandardCursorType.Hand) }
                     .Themed("MatButton.Ghost");
-                AutomationProperties.SetName(button, $"Sortieren nach {text}");
-                ToolTip.SetTip(button, $"Nach {text} sortieren");
+                AutomationProperties.SetName(button, F("Sortieren nach {0}", "Sort by {0}", text));
+                ToolTip.SetTip(button, F("Nach {0} sortieren", "Sort by {0}", text));
                 button.Click += (_, _) => HeaderClicked?.Invoke(this, by);
                 buttons[by] = button;
                 cell = button;
@@ -819,7 +819,7 @@ internal sealed class FileRowView : Grid
         SetColumn(_box, 1);
         top.Children.Add(_box);
         _star.Use(MatIcon.ForegroundProperty, "Mat.Warning");
-        ToolTip.SetTip(_star, "Mit Stern");
+        ToolTip.SetTip(_star, T("Mit Stern", "Starred"));
         SetColumn(_star, 2);
         top.Children.Add(_star);
         _where.Themed("MatText.Muted");
@@ -911,7 +911,7 @@ internal sealed class FileRowView : Grid
         ToolTip.SetTip(_name, item.Name.Length > 40 ? item.Name : null);
         _star.IsVisible = item.IsStarred;
         _where.IsVisible = _owner.ShowLocation;
-        _where.Text = _owner.ShowLocation ? (item.IsTrashed ? $"war in {Location(item)}" : $"in {Location(item)}") : "";
+        _where.Text = _owner.ShowLocation ? (item.IsTrashed ? F("war in {0}", "was in {0}", Location(item)) : $"in {Location(item)}") : "";
         Opacity = row.IsCut ? 0.5 : 1;
 
         _presence.IsVisible = _presenceShown && row.Local.Presence != LocalPresence.NotHere;
@@ -958,7 +958,7 @@ internal sealed class FileRowView : Grid
         _name.IsVisible = true;
     }
 
-    private static string Location(DriveItem item) => item.Location is { Length: > 1 } location ? "Meine Ablage" + location : "Meine Ablage";
+    private static string Location(DriveItem item) => item.Location is { Length: > 1 } location ? T("Meine Ablage", "My Drive") + location : T("Meine Ablage", "My Drive");
 
     private static string ByWhom(DriveItem item) => item.ModifiedBy switch
     {

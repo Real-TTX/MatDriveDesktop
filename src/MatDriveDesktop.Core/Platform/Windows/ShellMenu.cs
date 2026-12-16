@@ -68,10 +68,10 @@ public static class ShellMenu
     /// <summary>The words of a command in the menu.</summary>
     public static string Label(AppCommandKind kind) => kind switch
     {
-        AppCommandKind.Share => "Freigeben …",
-        AppCommandKind.CopyLink => "Link kopieren",
-        AppCommandKind.Versions => "Versionen …",
-        _ => "Im Browser öffnen",
+        AppCommandKind.Share => T("Freigeben …", "Share …"),
+        AppCommandKind.CopyLink => T("Link kopieren", "Copy link"),
+        AppCommandKind.Versions => T("Versionen …", "Versions …"),
+        _ => T("Im Browser öffnen", "Open in browser"),
     };
 
     /// <summary>

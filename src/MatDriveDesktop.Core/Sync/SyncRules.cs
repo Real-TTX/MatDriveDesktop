@@ -43,36 +43,36 @@ public static class NameRules
     {
         if (name.Length == 0)
         {
-            return "Der Name ist leer.";
+            return T("Der Name ist leer.", "The name is empty.");
         }
 
         if (name.Length > MaxLength)
         {
-            return $"Der Name ist zu lang (höchstens {MaxLength} Zeichen).";
+            return F("Der Name ist zu lang (höchstens {0} Zeichen).", "The name is too long (at most {0} characters).", MaxLength);
         }
 
         if (name is "." or "..")
         {
-            return "„.“ und „..“ sind keine Namen.";
+            return T("„.“ und „..“ sind keine Namen.", "“.” and “..” aren’t names.");
         }
 
         if (name.Any(c => char.IsControl(c) || c is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|'))
         {
-            return "Der Name enthält ein Zeichen, das nicht erlaubt ist (< > : \" / \\ | ? *).";
+            return T("Der Name enthält ein Zeichen, das nicht erlaubt ist (< > : \" / \\ | ? *).", "The name contains a character that isn’t allowed (< > : \" / \\ | ? *).");
         }
 
         if (name.EndsWith(' ') || name.EndsWith('.'))
         {
-            return "Der Name endet mit einem Leerzeichen oder Punkt.";
+            return T("Der Name endet mit einem Leerzeichen oder Punkt.", "The name ends with a space or a period.");
         }
 
         if (name.StartsWith(' '))
         {
-            return "Der Name beginnt mit einem Leerzeichen.";
+            return T("Der Name beginnt mit einem Leerzeichen.", "The name starts with a space.");
         }
 
         var stem = name.Split('.')[0].TrimEnd();
-        return Reserved.Contains(stem) ? $"„{stem}“ ist ein Name, den Windows für sich behält." : null;
+        return Reserved.Contains(stem) ? F("„{0}“ ist ein Name, den Windows für sich behält.", "“{0}” is a name Windows reserves for itself.", stem) : null;
     }
 
     /// <summary>"Angebot (Konflikt von PC-TERMINAL 2026-12-14 1530).docx" – the conflict copy keeps the extension; a name that would be too long is shortened.</summary>

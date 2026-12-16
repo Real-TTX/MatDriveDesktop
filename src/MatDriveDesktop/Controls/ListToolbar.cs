@@ -55,8 +55,8 @@ public sealed class ListToolbar : WrapPanel
         if (sorts is { Count: > 0 })
         {
             _sort = new ComboBox { MinWidth = 180, ItemsSource = sorts, SelectedIndex = 0 };
-            AutomationProperties.SetName(_sort, "Sortierung");
-            ToolTip.SetTip(_sort, "Sortierung");
+            AutomationProperties.SetName(_sort, T("Sortierung", "Sort order"));
+            ToolTip.SetTip(_sort, T("Sortierung", "Sort order"));
             _sort.SelectionChanged += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
             Add(_sort);
         }

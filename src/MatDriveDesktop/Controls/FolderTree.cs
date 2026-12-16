@@ -25,7 +25,7 @@ public sealed class FolderTree : UserControl
     private readonly StackPanel _rows = new();
     private readonly Border _host;
     private readonly TextBlock _status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 6), IsVisible = false }.Themed("MatText.Muted");
-    private readonly Button _retryButton = PageLayout.Button("refresh", "Erneut versuchen");
+    private readonly Button _retryButton = PageLayout.Button("refresh", T("Erneut versuchen", "Try again"));
     private readonly Dictionary<long, FolderTreeRow> _rowById = [];
     private readonly HashSet<long> _expanded = [];
     private readonly HashSet<long> _loading = [];
@@ -40,8 +40,8 @@ public sealed class FolderTree : UserControl
 
     public FolderTree()
     {
-        AllButton = PageLayout.Button("list-checks", "Alle auswählen");
-        NoneButton = PageLayout.Button("x", "Keine");
+        AllButton = PageLayout.Button("list-checks", T("Alle auswählen", "Select all"));
+        NoneButton = PageLayout.Button("x", T("Keine", "None"));
         AllButton.Click += (_, _) => SelectAll();
         NoneButton.Click += (_, _) => SelectNone();
         _retryButton.IsVisible = false;
@@ -54,7 +54,7 @@ public sealed class FolderTree : UserControl
             MinHeight = 120,
             Child = new StackPanel { Children = { _status, _rows } },
         }.Use(Border.BorderBrushProperty, "Mat.Border").Use(Border.CornerRadiusProperty, "Mat.Radius").Use(Border.BackgroundProperty, "Mat.Surface");
-        AutomationProperties.SetName(_host, "Ordner");
+        AutomationProperties.SetName(_host, T("Ordner", "Folders"));
         _host.KeyDown += OnKeyDown;
         _host.GotFocus += (_, _) => RefreshCurrent();
         _host.LostFocus += (_, _) => RefreshCurrent();
@@ -88,11 +88,13 @@ public sealed class FolderTree : UserControl
     }
 
     /// <summary>The words of the switch below the tree.</summary>
-    public const string NewFoldersTitle = "Neue Ordner automatisch synchronisieren";
+    public static string NewFoldersTitle => T("Neue Ordner automatisch synchronisieren", "Sync new folders automatically");
 
-    public const string NewFoldersHint =
+    public static string NewFoldersHint => T(
         "Neue Ordner in ausgewählten Ordnern kommen immer mit. Neue Ordner daneben – ganz oben in MatDrive oder in einem nur teilweise ausgewählten Ordner – kommen nur, " +
-        "wenn dieser Schalter an ist. Dateien direkt in MatDrive sind immer hier.";
+        "wenn dieser Schalter an ist. Dateien direkt in MatDrive sind immer hier.",
+        "New folders inside selected folders always come along. New folders beside them – at the top of MatDrive or in a partly selected folder – only come " +
+        "when this switch is on. Files directly in MatDrive are always here.");
 
     /// <summary>The switch "Neue Ordner automatisch synchronisieren" (on: the exclusion model, off: the inclusion model of <see cref="FolderSelection"/>).</summary>
     public ToggleSwitch NewFoldersSwitch => _newFolders;
@@ -126,7 +128,7 @@ public sealed class FolderTree : UserControl
             {
                 if (_source is not { } source)
                 {
-                    throw new InvalidOperationException("Die Ordner des Servers sind nicht geladen.");
+                    throw new InvalidOperationException(T("Die Ordner des Servers sind nicht geladen.", "The server’s folders are not loaded."));
                 }
 
                 var children = await source.ChildrenAsync(folder, _cancel.Token);
@@ -143,7 +145,7 @@ public sealed class FolderTree : UserControl
         catch (Exception exception) when (exception is InvalidOperationException || IsLoadFailure(exception) && exception is not OperationCanceledException)
         {
             Log.Warning($"The selection could not be turned into the other model: {exception.Message}");
-            ShowStatus($"Der Schalter lässt sich gerade nicht umstellen: {exception.Message}", retry: true);
+            ShowStatus(F("Der Schalter lässt sich gerade nicht umstellen: {0}", "The switch can’t be changed right now: {0}", exception.Message), retry: true);
         }
         catch (OperationCanceledException)
         {
@@ -299,7 +301,7 @@ public sealed class FolderTree : UserControl
             {
                 Log.Warning($"The folders of {id} could not be loaded: {exception.Message}");
                 _expanded.Remove(id);
-                ShowStatus($"Die Ordner in „{selection.NameOf(id)}“ konnten nicht geladen werden: {exception.Message}", retry: true);
+                ShowStatus(F("Die Ordner in „{0}“ konnten nicht geladen werden: {1}", "The folders in “{0}” could not be loaded: {1}", selection.NameOf(id), exception.Message), retry: true);
             }
             catch (OperationCanceledException)
             {
@@ -371,7 +373,7 @@ public sealed class FolderTree : UserControl
 
         _rows.Children.Clear();
         _rowById.Clear();
-        ShowStatus("Die Ordner werden geladen …");
+        ShowStatus(T("Die Ordner werden geladen …", "Loading the folders …"));
         try
         {
             var top = await source.ChildrenAsync(null, ct);
@@ -394,7 +396,7 @@ public sealed class FolderTree : UserControl
                 return;
             }
 
-            ShowStatus(top.Count == 0 ? "Noch keine Ordner auf dem Server – alles, was du anlegst, wird abgeglichen." : null);
+            ShowStatus(top.Count == 0 ? T("Noch keine Ordner auf dem Server – alles, was du anlegst, wird abgeglichen.", "No folders on the server yet – everything you create will be synced.") : null);
             Rebuild();
             var tried = new HashSet<long>();
             for (var progress = true; progress && selection == _selection;)
@@ -413,7 +415,7 @@ public sealed class FolderTree : UserControl
         catch (Exception exception) when (IsLoadFailure(exception))
         {
             Log.Warning($"The folders could not be loaded: {exception.Message}");
-            ShowStatus($"Die Ordner konnten nicht geladen werden: {exception.Message}", retry: true);
+            ShowStatus(F("Die Ordner konnten nicht geladen werden: {0}", "The folders could not be loaded: {0}", exception.Message), retry: true);
         }
     }
 
@@ -491,7 +493,7 @@ public sealed class FolderTree : UserControl
             {
                 if (_loading.Contains(folder.Id))
                 {
-                    _rows.Children.Add(new TextBlock { Text = "Lädt …", Margin = new Thickness((depth + 1) * Indent + 30, 4, 0, 4) }.Themed("MatText.Muted"));
+                    _rows.Children.Add(new TextBlock { Text = T("Lädt …", "Loading …"), Margin = new Thickness((depth + 1) * Indent + 30, 4, 0, 4) }.Themed("MatText.Muted"));
                 }
                 else
                 {
@@ -621,7 +623,7 @@ public sealed class FolderTreeRow : Border
         Padding = new Thickness(depth * 22 + 2, 1, 2, 1);
         this.Use(CornerRadiusProperty, "Mat.RadiusSm");
         Expander = new Button { Content = _arrow, Padding = new Thickness(4), Width = 26, Height = 26, Focusable = false }.Themed("MatButton.Ghost");
-        AutomationProperties.SetName(Expander, $"{path} öffnen");
+        AutomationProperties.SetName(Expander, F("{0} öffnen", "Open {0}", path));
         _label = new IconLabel { Icon = "folder", Text = name };
         Box = new TriStateCheckBox { Content = _label, Focusable = false, VerticalAlignment = VerticalAlignment.Center, IsThreeState = true };
         AutomationProperties.SetName(Box, path);

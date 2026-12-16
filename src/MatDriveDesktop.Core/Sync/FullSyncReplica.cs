@@ -43,7 +43,7 @@ public sealed class FullSyncReplica : ILocalReplica
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                problems(relative ?? "", $"Der Ordner kann nicht gelesen werden: {exception.Message}");
+                problems(relative ?? "", F("Der Ordner kann nicht gelesen werden: {0}", "The folder can’t be read: {0}", exception.Message));
                 continue;
             }
 
@@ -185,7 +185,7 @@ public sealed class FullSyncReplica : ILocalReplica
                 {
                     await stream.DisposeAsync();
                     TryDelete(part);
-                    throw new IOException("Die Datei hat sich auf dem Server während des Herunterladens geändert.");
+                    throw new IOException(T("Die Datei hat sich auf dem Server während des Herunterladens geändert.", "The file changed on the server during the download."));
                 }
             }
 
@@ -200,7 +200,7 @@ public sealed class FullSyncReplica : ILocalReplica
             {
                 await check.DisposeAsync();
                 TryDelete(part);
-                throw new IOException("Die heruntergeladene Datei ist beschädigt (die Prüfsumme stimmt nicht) – sie wird neu geladen.");
+                throw new IOException(T("Die heruntergeladene Datei ist beschädigt (die Prüfsumme stimmt nicht) – sie wird neu geladen.", "The downloaded file is damaged (the checksum doesn’t match) – it will be downloaded again."));
             }
         }
 
@@ -219,7 +219,7 @@ public sealed class FullSyncReplica : ILocalReplica
         }
 
         File.Move(part, target, overwrite: true);
-        return Stat(path) ?? throw new IOException($"{path} fehlt nach dem Herunterladen.");
+        return Stat(path) ?? throw new IOException(F("{0} fehlt nach dem Herunterladen.", "{0} is missing after the download.", path));
     }
 
     /// <summary>A plain folder keeps nothing about the server's items.</summary>

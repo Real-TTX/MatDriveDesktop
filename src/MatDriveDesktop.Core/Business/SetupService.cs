@@ -51,7 +51,7 @@ public sealed record SpaceEstimate(DownloadMode Mode, long? SelectedBytes, long?
 public static class SetupService
 {
     /// <summary>The words of the state while the setup is not done.</summary>
-    public const string NotCompletedMessage = "Einrichtung nicht abgeschlossen";
+    public static string NotCompletedMessage => T("Einrichtung nicht abgeschlossen", "Setup not finished");
 
     /// <summary>The account is signed in but its setup is not done: the sync waits.</summary>
     public static bool IsRequired(AccountSettings account) => account.IsSignedIn && !account.IsExpired && account.SetupCompleted == false;
@@ -128,12 +128,12 @@ public static class SetupService
         var account = AccountService.Current;
         if (!account.IsSignedIn)
         {
-            throw new BusinessException("Bitte zuerst anmelden.");
+            throw new BusinessException(T("Bitte zuerst anmelden.", "Please sign in first."));
         }
 
         if (!Enum.IsDefined(plan.Integration))
         {
-            throw new BusinessException("Diese Auswahl gibt es nicht.");
+            throw new BusinessException(T("Diese Auswahl gibt es nicht.", "This choice doesn’t exist."));
         }
 
         if (AccessPolicy.IsConfigurationLocked)

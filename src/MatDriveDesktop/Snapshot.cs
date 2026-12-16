@@ -180,7 +180,7 @@ internal static class Snapshot
 
             run.Progress.Report(new MatSetupReport($"Installiere MatDrive nach {ProgramFolder}", MatSetupStepState.Done));
             run.Progress.Report(new MatSetupReport("Programmdatei kopiert", MatSetupStepState.Done));
-            run.Progress.Report(new MatSetupReport("Startmenü-Eintrag angelegt", MatSetupStepState.Done));
+            run.Progress.Report(new MatSetupReport(T("Startmenü-Eintrag angelegt", "Start menu entry created"), MatSetupStepState.Done));
             run.Progress.Report(new MatSetupReport("Autostart bei der Windows-Anmeldung eingerichtet", MatSetupStepState.Running, 65));
             await hold.Task;
         });
@@ -473,7 +473,7 @@ internal static class Snapshot
         page.Table.Select([]);
         Settle(window);
         page.Table.HighlightRow(projects);
-        page.Table.ShowDrop("Hier ablegen: in „Projekte“ hochladen");
+        page.Table.ShowDrop(F("Hier ablegen: in „{0}“ hochladen", "Drop here: upload to “{0}”", "Projekte"));
         Settle(window, waitLonger: true);
         Save(window, folder, $"main-files-drop-{theme}.png", report);
         page.Table.HighlightRow(null);
@@ -481,7 +481,7 @@ internal static class Snapshot
 
         string[] names = ["Baustelle 01.jpg", "Baustelle 02.jpg", "Baustelle 03.jpg", "Baustelle 04.jpg", "Baustelle 05.jpg", "Rechnung Fliesen.pdf", "Notizen Bauleiter.docx", "Maße.xlsx"];
         var plan = new UploadPlan(names.Select(n => new UploadEntry(Path.Combine("C:", "Fotos", n), [], 3_400_000)).ToList(), [], names.Length * 3_400_000L);
-        page.UploadProgress.Start(plan, "Meine Ablage");
+        page.UploadProgress.Start(plan, T("Meine Ablage", "My Drive"));
         page.UploadProgress.Report(new UploadProgress(3, names.Length, 2 * 3_400_000L + 1_250_000, plan.TotalBytes, names[2]));
         Settle(window, waitLonger: true);
         Save(window, folder, $"main-files-upload-{theme}.png", report);

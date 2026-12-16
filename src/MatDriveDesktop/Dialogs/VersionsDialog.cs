@@ -24,7 +24,7 @@ public sealed class VersionsDialog : MatWindow
     public VersionsDialog(DriveItem item)
     {
         _item = item;
-        Title = $"Versionen – {item.Name}";
+        Title = F("Versionen – {0}", "Versions – {0}", item.Name);
         Width = 860;
         Height = 560;
         MinWidth = 640;
@@ -34,35 +34,35 @@ public sealed class VersionsDialog : MatWindow
         this.Use(BackgroundProperty, "Mat.Surface");
         _table = new DataTable(
         [
-            new TableColumn("Nr.", new GridLength(110), row => NumberCell((DriveVersion)row)),
-            new TableColumn("Gespeichert", new GridLength(150), row => DataTable.Text(Ui.FormatDateTime(((DriveVersion)row).ModifiedAt ?? ((DriveVersion)row).CreatedAt))),
-            new TableColumn("Größe", new GridLength(90), row => DataTable.Text(Ui.FormatSize(((DriveVersion)row).Size), muted: true), HorizontalAlignment.Right),
-            new TableColumn("Gerät / Person", new GridLength(2, GridUnitType.Star), row => DataTable.Text(Who((DriveVersion)row))),
-            new TableColumn("Herkunft", new GridLength(1.5, GridUnitType.Star), row => DataTable.Text(Origin((DriveVersion)row), muted: true)),
-        ], "Versionen")
+            new TableColumn(T("Nr.", "No."), new GridLength(110), row => NumberCell((DriveVersion)row)),
+            new TableColumn(T("Gespeichert", "Saved"), new GridLength(150), row => DataTable.Text(Ui.FormatDateTime(((DriveVersion)row).ModifiedAt ?? ((DriveVersion)row).CreatedAt))),
+            new TableColumn(T("Größe", "Size"), new GridLength(90), row => DataTable.Text(Ui.FormatSize(((DriveVersion)row).Size), muted: true), HorizontalAlignment.Right),
+            new TableColumn(T("Gerät / Person", "Device / person"), new GridLength(2, GridUnitType.Star), row => DataTable.Text(Who((DriveVersion)row))),
+            new TableColumn(T("Herkunft", "Origin"), new GridLength(1.5, GridUnitType.Star), row => DataTable.Text(Origin((DriveVersion)row), muted: true)),
+        ], T("Versionen", "Versions"))
         {
             KeyOf = row => ((DriveVersion)row).Id,
-            EmptyText = "Lädt …",
+            EmptyText = T("Lädt …", "Loading …"),
         };
         _table.List.SelectionMode = SelectionMode.Single;
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += (_, _) => LastAction = OpenAsync();
-        OpenButton = PageLayout.Primary("external", "Öffnen");
+        OpenButton = PageLayout.Primary("external", T("Öffnen", "Open"));
         OpenButton.Click += (_, _) => LastAction = OpenAsync();
-        SaveButton = PageLayout.Button("save-as", "Speichern unter …");
+        SaveButton = PageLayout.Button("save-as", T("Speichern unter …", "Save as …"));
         SaveButton.Click += (_, _) => LastAction = SaveAsAsync();
-        RestoreButton = PageLayout.Button("restore", "Wiederherstellen");
+        RestoreButton = PageLayout.Button("restore", T("Wiederherstellen", "Restore"));
         RestoreButton.Click += (_, _) => LastAction = RestoreAsync();
-        RefreshButton = PageLayout.Button("refresh", "Aktualisieren");
+        RefreshButton = PageLayout.Button("refresh", T("Aktualisieren", "Refresh"));
         RefreshButton.Click += (_, _) => Reload();
-        var close = new Button { Content = new IconLabel { Icon = "x", Text = "Schließen" }, IsCancel = true };
+        var close = new Button { Content = new IconLabel { Icon = "x", Text = T("Schließen", "Close") }, IsCancel = true };
         close.Click += (_, _) => Close();
 
-        var header = MatDialogChrome.Header(Ui.Logo, "Versionen", item.Name);
+        var header = MatDialogChrome.Header(Ui.Logo, T("Versionen", "Versions"), item.Name);
         var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), Margin = new Thickness(28, 16, 28, 12) };
         var intro = new TextBlock
         {
-            Text = "Jede gespeicherte Fassung der Datei. Öffnen zeigt eine Fassung schreibgeschützt; Wiederherstellen macht sie zur neuesten – die anderen bleiben.",
+            Text = T("Jede gespeicherte Fassung der Datei. Öffnen zeigt eine Fassung schreibgeschützt; Wiederherstellen macht sie zur neuesten – die anderen bleiben.", "Every saved version of the file. Open shows a version read-only; Restore makes it the newest – the others stay."),
             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 10),
         }.Themed("MatText.Muted");
@@ -139,14 +139,14 @@ public sealed class VersionsDialog : MatWindow
         try
         {
             var versions = await FilesService.VersionsAsync(_item.Id);
-            _table.EmptyText = "Keine Versionen.";
+            _table.EmptyText = T("Keine Versionen.", "No versions.");
             _table.Items = versions.Cast<object>().ToList();
             if (_table.SelectedItem is null && versions.Count > 0)
             {
                 _table.SelectedItem = versions[0];
             }
 
-            _count.Text = Texts.Count(versions.Count, "Version", "Versionen");
+            _count.Text = Texts.Count(versions.Count, "Version", "Versionen", "version", "versions");
         }
         catch (BusinessException exception)
         {
@@ -177,13 +177,13 @@ public sealed class VersionsDialog : MatWindow
         {
             var path = await FilesService.OpenVersionAsync(_item, version);
             Ui.OpenExternal(path);
-            _message.Show($"Version {version.Number} ist schreibgeschützt geöffnet ({Path.GetFileName(path)}). Was du darin änderst, bleibt auf diesem Computer.", InfoSeverity.Info);
+            _message.Show(F("Version {0} ist schreibgeschützt geöffnet ({1}). Was du darin änderst, bleibt auf diesem Computer.", "Version {0} is open read-only ({1}). What you change in it stays on this computer.", version.Number, Path.GetFileName(path)), InfoSeverity.Info);
         });
     }
 
     private async Task SaveAsAsync()
     {
-        if (Selected is not { } version || await Ui.PickSaveFileAsync(this, "Version speichern unter", FilesService.VersionFileName(_item.Name, version.Number)) is not { } target)
+        if (Selected is not { } version || await Ui.PickSaveFileAsync(this, T("Version speichern unter", "Save version as"), FilesService.VersionFileName(_item.Name, version.Number)) is not { } target)
         {
             return;
         }
@@ -191,7 +191,7 @@ public sealed class VersionsDialog : MatWindow
         await RunAsync(async () =>
         {
             await FilesService.SaveVersionAsAsync(_item, version, target);
-            _message.Show($"Version {version.Number} gespeichert: {target}", InfoSeverity.Success);
+            _message.Show(F("Version {0} gespeichert: {1}", "Version {0} saved: {1}", version.Number, target), InfoSeverity.Success);
         });
     }
 
@@ -202,9 +202,11 @@ public sealed class VersionsDialog : MatWindow
             return;
         }
 
-        var question = $"Version {version.Number} vom {Ui.FormatDateTime(version.ModifiedAt ?? version.CreatedAt)} wird zur neuesten Fassung von „{_item.Name}“. " +
-                       "Die jetzige bleibt als ältere Version erhalten – nichts geht verloren.";
-        if (!await ConfirmDialog.AskAsync(this, "Version wiederherstellen?", question, "Wiederherstellen"))
+        var question = F("Version {0} vom {1} wird zur neuesten Fassung von „{2}“. " +
+                       "Die jetzige bleibt als ältere Version erhalten – nichts geht verloren.",
+                       "Version {0} from {1} becomes the newest version of “{2}”. The current one is kept as an older version – nothing is lost.",
+                       version.Number, Ui.FormatDateTime(version.ModifiedAt ?? version.CreatedAt), _item.Name);
+        if (!await ConfirmDialog.AskAsync(this, T("Version wiederherstellen?", "Restore version?"), question, T("Wiederherstellen", "Restore")))
         {
             return;
         }
@@ -212,7 +214,7 @@ public sealed class VersionsDialog : MatWindow
         await RunAsync(async () =>
         {
             var restored = await FilesService.RestoreVersionAsync(_item, version);
-            _message.Show($"Version {version.Number} ist wiederhergestellt – als neue Version {restored.Version}.", InfoSeverity.Success);
+            _message.Show(F("Version {0} ist wiederhergestellt – als neue Version {1}.", "Version {0} is restored – as the new version {1}.", version.Number, restored.Version), InfoSeverity.Success);
             _table.SelectedItem = null;
             await Reload();
         });
@@ -237,7 +239,7 @@ public sealed class VersionsDialog : MatWindow
         panel.Children.Add(DataTable.Text(version.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), strong: version.IsCurrent));
         if (version.IsCurrent)
         {
-            panel.Children.Add(DataTable.Badge("Aktuell", soft: false));
+            panel.Children.Add(DataTable.Badge(T("Aktuell", "Current"), soft: false));
         }
 
         return panel;
@@ -249,5 +251,5 @@ public sealed class VersionsDialog : MatWindow
         return version.CreatedBy is { Length: > 0 } person ? $"{device} · {person}" : device;
     }
 
-    private static string Origin(DriveVersion version) => Texts.OriginWord(version.Origin) + (version.KeepForever ? " · dauerhaft" : "");
+    private static string Origin(DriveVersion version) => Texts.OriginWord(version.Origin) + (version.KeepForever ? T(" · dauerhaft", " · kept forever") : "");
 }

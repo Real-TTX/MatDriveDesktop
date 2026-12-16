@@ -24,10 +24,10 @@ public sealed class ShareDialog : MatWindow
     private readonly InfoBar _message = new();
     private readonly StackPanel _links = new() { Spacing = 10 };
     private readonly StackPanel _people = new() { Spacing = 6 };
-    private readonly TextBlock _linksEmpty = new TextBlock { Text = "Noch kein Link. Mit einem Link kann jeder, der ihn hat, das Element öffnen – auch ohne Konto.", TextWrapping = TextWrapping.Wrap }.Themed("MatText.Muted");
-    private readonly TextBlock _peopleEmpty = new TextBlock { Text = "Mit niemandem geteilt.", TextWrapping = TextWrapping.Wrap }.Themed("MatText.Muted");
-    private readonly TextBlock _formTitle = new TextBlock { Text = "Neuer Link", Margin = new Thickness(0, 6, 0, 2) }.Themed("MatText.SectionTitle");
-    private readonly Button _cancelEdit = new() { Content = new IconLabel { Icon = "x", Text = "Abbrechen" } };
+    private readonly TextBlock _linksEmpty = new TextBlock { Text = T("Noch kein Link. Mit einem Link kann jeder, der ihn hat, das Element öffnen – auch ohne Konto.", "No link yet. Anyone who has a link can open the item – even without an account."), TextWrapping = TextWrapping.Wrap }.Themed("MatText.Muted");
+    private readonly TextBlock _peopleEmpty = new TextBlock { Text = T("Mit niemandem geteilt.", "Not shared with anyone."), TextWrapping = TextWrapping.Wrap }.Themed("MatText.Muted");
+    private readonly TextBlock _formTitle = new TextBlock { Text = T("Neuer Link", "New link"), Margin = new Thickness(0, 6, 0, 2) }.Themed("MatText.SectionTitle");
+    private readonly Button _cancelEdit = new() { Content = new IconLabel { Icon = "x", Text = T("Abbrechen", "Cancel") } };
     private DriveLink? _editing;
     private DriveShares? _shares;
 
@@ -35,7 +35,7 @@ public sealed class ShareDialog : MatWindow
     {
         _item = item;
         var isFolder = item.Kind == DriveItemKind.Folder;
-        Title = $"Freigeben – {item.Name}";
+        Title = F("Freigeben – {0}", "Share – {0}", item.Name);
         Width = 680;
         Height = 720;
         MinWidth = 560;
@@ -45,12 +45,12 @@ public sealed class ShareDialog : MatWindow
         this.Use(BackgroundProperty, "Mat.Surface");
 
         // ---- Link ----
-        PasswordBox = new TextBox { PasswordChar = '•', Watermark = "Ohne Passwort" };
-        PasswordField = FormFields.Field("Passwort", PasswordBox, "password", $"Mindestens {FilesService.MinPasswordLength} Zeichen; leer = ohne Passwort.");
-        RemovePasswordCheck = FormFields.Check("Passwort entfernen");
+        PasswordBox = new TextBox { PasswordChar = '•', Watermark = T("Ohne Passwort", "No password") };
+        PasswordField = FormFields.Field(T("Passwort", "Password"), PasswordBox, "password", F("Mindestens {0} Zeichen; leer = ohne Passwort.", "At least {0} characters; empty = no password.", FilesService.MinPasswordLength));
+        RemovePasswordCheck = FormFields.Check(T("Passwort entfernen", "Remove password"));
         RemovePasswordCheck.IsVisible = false;
         RemovePasswordCheck.IsCheckedChanged += (_, _) => PasswordBox.IsEnabled = RemovePasswordCheck.IsChecked != true;
-        ExpiryCheck = FormFields.Check("Läuft ab");
+        ExpiryCheck = FormFields.Check(T("Läuft ab", "Expires"));
         ExpiryPicker = new CalendarDatePicker { IsEnabled = false, Width = 200, HorizontalAlignment = HorizontalAlignment.Left, SelectedDateFormat = CalendarDatePickerFormat.Short };
         ExpiryPicker.DisplayDateStart = AppClock.Today;
         ExpiryCheck.IsCheckedChanged += (_, _) =>
@@ -61,16 +61,16 @@ public sealed class ShareDialog : MatWindow
                 ExpiryPicker.SelectedDate = AppClock.Today.AddDays(7);
             }
         };
-        ExpiryField = FormFields.Field("Gültig bis", new StackPanel { Children = { ExpiryCheck, ExpiryPicker } }, "expiresAt", "Der Link funktioniert bis zum Ende dieses Tages.");
-        UploadCheck = FormFields.Check("Hochladen erlauben – wer den Link hat, kann Dateien in den Ordner legen");
-        var uploadField = FormFields.Field("Hochladen", UploadCheck, "allowUpload");
+        ExpiryField = FormFields.Field(T("Gültig bis", "Valid until"), new StackPanel { Children = { ExpiryCheck, ExpiryPicker } }, "expiresAt", T("Der Link funktioniert bis zum Ende dieses Tages.", "The link works until the end of this day."));
+        UploadCheck = FormFields.Check(T("Hochladen erlauben – wer den Link hat, kann Dateien in den Ordner legen", "Allow uploads – anyone with the link can put files into the folder"));
+        var uploadField = FormFields.Field(T("Hochladen", "Upload"), UploadCheck, "allowUpload");
         uploadField.IsVisible = isFolder;
-        DownloadCheck = FormFields.Check("Herunterladen erlauben");
+        DownloadCheck = FormFields.Check(T("Herunterladen erlauben", "Allow downloads"));
         DownloadCheck.IsChecked = true;
-        var downloadField = FormFields.Field("Herunterladen", DownloadCheck, "allowDownload", "Aus: der Link zeigt das Element und seine Vorschau, bietet aber keinen Download.");
-        NoteBox = new TextBox { Watermark = "Nur für dich, z. B. für wen der Link ist", MaxLength = FilesService.MaxNoteLength };
-        var noteField = FormFields.Field("Notiz", NoteBox, "note");
-        CreateButton = PageLayout.Primary("link", "Link erstellen");
+        var downloadField = FormFields.Field(T("Herunterladen", "Download"), DownloadCheck, "allowDownload", T("Aus: der Link zeigt das Element und seine Vorschau, bietet aber keinen Download.", "Off: the link shows the item and its preview but offers no download."));
+        NoteBox = new TextBox { Watermark = T("Nur für dich, z. B. für wen der Link ist", "Only for you, e.g. who the link is for"), MaxLength = FilesService.MaxNoteLength };
+        var noteField = FormFields.Field(T("Notiz", "Note"), NoteBox, "note");
+        CreateButton = PageLayout.Primary("link", T("Link erstellen", "Create link"));
         CreateButton.Click += async (_, _) => await SaveLinkAsync();
         _cancelEdit.IsVisible = false;
         _cancelEdit.Click += (_, _) => ResetLinkForm();
@@ -84,7 +84,7 @@ public sealed class ShareDialog : MatWindow
             Spacing = 8,
             Children =
             {
-                new TextBlock { Text = isFolder ? "Wer einen Link hat, sieht den Ordner und alles darin." : "Wer einen Link hat, kann die Datei öffnen.", TextWrapping = TextWrapping.Wrap }.Themed("MatText.Muted"),
+                new TextBlock { Text = isFolder ? T("Wer einen Link hat, sieht den Ordner und alles darin.", "Anyone with a link sees the folder and everything in it.") : T("Wer einen Link hat, kann die Datei öffnen.", "Anyone with a link can open the file."), TextWrapping = TextWrapping.Wrap }.Themed("MatText.Muted"),
                 _linksEmpty,
                 _links,
                 new Border { Height = 1, Margin = new Thickness(0, 8) }.Use(Border.BackgroundProperty, "Mat.Border"),
@@ -94,10 +94,10 @@ public sealed class ShareDialog : MatWindow
 
         // ---- Personen ----
         var kind = FilesService.ServerKind;
-        AddressBox = new TextBox { Watermark = kind == ServerKind.MatCloud ? "name@example.com oder benutzername" : "name@example.com" };
+        AddressBox = new TextBox { Watermark = kind == ServerKind.MatCloud ? T("name@example.com oder benutzername", "name@example.com or user name") : "name@example.com" };
         AddressField = FormFields.Field(FilesService.AddressLabel(kind), AddressBox, "email", FilesService.AddressHint(kind));
         RoleBox = RoleChoice(DriveShareRole.Viewer);
-        AddButton = PageLayout.Primary("plus", "Hinzufügen");
+        AddButton = PageLayout.Primary("plus", T("Hinzufügen", "Add"));
         AddButton.Click += async (_, _) => await AddPersonAsync();
         AddressBox.KeyDown += async (_, e) =>
         {
@@ -109,7 +109,7 @@ public sealed class ShareDialog : MatWindow
         };
         var addRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 10 };
         addRow.Children.Add(AddressField);
-        var roleField = FormFields.Field("Rolle", RoleBox, "role");
+        var roleField = FormFields.Field(T("Rolle", "Role"), RoleBox, "role");
         Grid.SetColumn(roleField, 1);
         addRow.Children.Add(roleField);
         AddButton.VerticalAlignment = VerticalAlignment.Top;
@@ -122,20 +122,20 @@ public sealed class ShareDialog : MatWindow
             Spacing = 8,
             Children =
             {
-                new TextBlock { Text = "Leser dürfen ansehen und herunterladen, Bearbeiter auch ändern. Die Freigabe gilt für alles in einem Ordner.", TextWrapping = TextWrapping.Wrap }.Themed("MatText.Muted"),
+                new TextBlock { Text = T("Leser dürfen ansehen und herunterladen, Bearbeiter auch ändern. Die Freigabe gilt für alles in einem Ordner.", "Viewers can view and download, editors can also make changes. Sharing a folder covers everything in it."), TextWrapping = TextWrapping.Wrap }.Themed("MatText.Muted"),
                 addRow,
-                new TextBlock { Text = "Geteilt mit", Margin = new Thickness(0, 8, 0, 0) }.Themed("MatText.SectionTitle"),
+                new TextBlock { Text = T("Geteilt mit", "Shared with"), Margin = new Thickness(0, 8, 0, 0) }.Themed("MatText.SectionTitle"),
                 _peopleEmpty,
                 _people,
             },
         };
 
         LinkTab = PageLayout.Tab("Link", linkTab);
-        PeopleTab = PageLayout.Tab("Personen", peopleTab);
+        PeopleTab = PageLayout.Tab(T("Personen", "People"), peopleTab);
         Tabs = new TabControl { Items = { LinkTab, PeopleTab } };
-        var close = new Button { Content = new IconLabel { Icon = "x", Text = "Schließen" }, IsCancel = true };
+        var close = new Button { Content = new IconLabel { Icon = "x", Text = T("Schließen", "Close") }, IsCancel = true };
         close.Click += (_, _) => Close();
-        var header = MatDialogChrome.Header(Ui.Logo, "Freigeben", item.Name);
+        var header = MatDialogChrome.Header(Ui.Logo, T("Freigeben", "Share"), item.Name);
         var body = new DockPanel { Margin = new Thickness(28, 16, 28, 12) };
         DockPanel.SetDock(_message, Dock.Top);
         body.Children.Add(_message);
@@ -247,7 +247,7 @@ public sealed class ShareDialog : MatWindow
             row.CopyButton.Click += async (_, _) =>
             {
                 await Ui.CopyTextAsync(this, link.Url);
-                _message.Show("Link kopiert.", InfoSeverity.Success);
+                _message.Show(T("Link kopiert.", "Link copied."), InfoSeverity.Success);
             };
             row.EditButton.Click += (_, _) => Edit(link);
             row.DeleteButton.Click += (_, _) => LastAction = DeleteLinkAsync(link);
@@ -273,7 +273,7 @@ public sealed class ShareDialog : MatWindow
         _peopleEmpty.IsVisible = shares.People.Count == 0;
         if (!shares.CanShare)
         {
-            _message.Show("Dieses Element kannst du nicht freigeben – das geht nur mit eigenen Dateien und Ordnern.", InfoSeverity.Warning);
+            _message.Show(T("Dieses Element kannst du nicht freigeben – das geht nur mit eigenen Dateien und Ordnern.", "You can’t share this item – only your own files and folders can be shared."), InfoSeverity.Warning);
         }
 
         LinkForm.IsEnabled = AddButton.IsEnabled = AddressBox.IsEnabled = shares.CanShare;
@@ -293,10 +293,10 @@ public sealed class ShareDialog : MatWindow
     {
         _editing = link;
         Tabs.SelectedItem = LinkTab;
-        _formTitle.Text = "Link ändern";
+        _formTitle.Text = T("Link ändern", "Edit link");
         PasswordBox.Text = "";
-        PasswordBox.Watermark = link.HasPassword ? "Bleibt, wie es ist" : "Ohne Passwort";
-        PasswordField.Hint = link.HasPassword ? $"Ein neues Passwort (mindestens {FilesService.MinPasswordLength} Zeichen) ersetzt das bisherige; leer = es bleibt." : $"Mindestens {FilesService.MinPasswordLength} Zeichen; leer = ohne Passwort.";
+        PasswordBox.Watermark = link.HasPassword ? T("Bleibt, wie es ist", "Stays as it is") : T("Ohne Passwort", "No password");
+        PasswordField.Hint = link.HasPassword ? F("Ein neues Passwort (mindestens {0} Zeichen) ersetzt das bisherige; leer = es bleibt.", "A new password (at least {0} characters) replaces the current one; empty = it stays.", FilesService.MinPasswordLength) : F("Mindestens {0} Zeichen; leer = ohne Passwort.", "At least {0} characters; empty = no password.", FilesService.MinPasswordLength);
         RemovePasswordCheck.IsVisible = link.HasPassword;
         RemovePasswordCheck.IsChecked = false;
         ExpiryCheck.IsChecked = link.ExpiresAt is not null;
@@ -304,7 +304,7 @@ public sealed class ShareDialog : MatWindow
         UploadCheck.IsChecked = link.AllowUpload;
         DownloadCheck.IsChecked = link.AllowDownload;
         NoteBox.Text = link.Note ?? "";
-        ((IconLabel)CreateButton.Content!).Text = "Speichern";
+        ((IconLabel)CreateButton.Content!).Text = T("Speichern", "Save");
         _cancelEdit.IsVisible = true;
         FormErrors.ShowError(this, null, "");
     }
@@ -312,10 +312,10 @@ public sealed class ShareDialog : MatWindow
     private void ResetLinkForm()
     {
         _editing = null;
-        _formTitle.Text = "Neuer Link";
+        _formTitle.Text = T("Neuer Link", "New link");
         PasswordBox.Text = "";
-        PasswordBox.Watermark = "Ohne Passwort";
-        PasswordField.Hint = $"Mindestens {FilesService.MinPasswordLength} Zeichen; leer = ohne Passwort.";
+        PasswordBox.Watermark = T("Ohne Passwort", "No password");
+        PasswordField.Hint = F("Mindestens {0} Zeichen; leer = ohne Passwort.", "At least {0} characters; empty = no password.", FilesService.MinPasswordLength);
         RemovePasswordCheck.IsVisible = false;
         RemovePasswordCheck.IsChecked = false;
         ExpiryCheck.IsChecked = false;
@@ -323,7 +323,7 @@ public sealed class ShareDialog : MatWindow
         UploadCheck.IsChecked = false;
         DownloadCheck.IsChecked = true;
         NoteBox.Text = "";
-        ((IconLabel)CreateButton.Content!).Text = "Link erstellen";
+        ((IconLabel)CreateButton.Content!).Text = T("Link erstellen", "Create link");
         _cancelEdit.IsVisible = false;
     }
 
@@ -336,7 +336,7 @@ public sealed class ShareDialog : MatWindow
             UploadCheck.IsChecked == true, DownloadCheck.IsChecked == true, NoteBox.Text);
         if (ExpiryCheck.IsChecked == true && ExpiryPicker.SelectedDate is null)
         {
-            ShowError(new BusinessException("Bitte einen Tag wählen – oder „Läuft ab“ ausschalten.", "expiresAt"));
+            ShowError(new BusinessException(T("Bitte einen Tag wählen – oder „Läuft ab“ ausschalten.", "Please choose a day – or turn off “Expires”."), "expiresAt"));
             return;
         }
 
@@ -346,13 +346,13 @@ public sealed class ShareDialog : MatWindow
             if (_editing is { } editing)
             {
                 link = await FilesService.ChangeLinkAsync(_item, editing, options);
-                _message.Show("Link gespeichert.", InfoSeverity.Success);
+                _message.Show(T("Link gespeichert.", "Link saved."), InfoSeverity.Success);
             }
             else
             {
                 link = await FilesService.CreateLinkAsync(_item, options);
                 await Ui.CopyTextAsync(this, link.Url);
-                _message.Show("Link erstellt und kopiert.", InfoSeverity.Success);
+                _message.Show(T("Link erstellt und kopiert.", "Link created and copied."), InfoSeverity.Success);
             }
 
             ResetLinkForm();
@@ -362,7 +362,7 @@ public sealed class ShareDialog : MatWindow
 
     private async Task DeleteLinkAsync(DriveLink link)
     {
-        if (!await ConfirmDialog.AskAsync(this, "Link löschen?", $"Die Adresse {link.Url} funktioniert danach sofort nicht mehr – wer sie hat, kommt nicht mehr an „{_item.Name}“.", "Link löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(this, T("Link löschen?", "Delete link?"), F("Die Adresse {0} funktioniert danach sofort nicht mehr – wer sie hat, kommt nicht mehr an „{1}“.", "The address {0} stops working at once – whoever has it can no longer reach “{1}”.", link.Url, _item.Name), T("Link löschen", "Delete link"), isDestructive: true))
         {
             return;
         }
@@ -375,7 +375,7 @@ public sealed class ShareDialog : MatWindow
                 ResetLinkForm();
             }
 
-            _message.Show("Link gelöscht.", InfoSeverity.Success);
+            _message.Show(T("Link gelöscht.", "Link deleted."), InfoSeverity.Success);
             await Reload();
         }, null);
     }
@@ -390,7 +390,7 @@ public sealed class ShareDialog : MatWindow
         {
             var person = await FilesService.AddPersonAsync(_item, AddressBox.Text ?? "", role);
             AddressBox.Text = "";
-            _message.Show($"Mit {(person.Name.Length > 0 ? person.Name : person.Email)} geteilt ({Texts.RoleWord(person.Role)}).", InfoSeverity.Success);
+            _message.Show(F("Mit {0} geteilt ({1}).", "Shared with {0} ({1}).", person.Name.Length > 0 ? person.Name : person.Email, Texts.RoleWord(person.Role)), InfoSeverity.Success);
             await Reload();
         }, AddButton);
     }
@@ -398,14 +398,14 @@ public sealed class ShareDialog : MatWindow
     private Task ChangeRoleAsync(DriveSharePerson person, DriveShareRole role) => RunAsync(async () =>
     {
         var changed = await FilesService.ChangeRoleAsync(_item, person, role);
-        _message.Show($"{(changed.Name.Length > 0 ? changed.Name : changed.Email)} ist jetzt {Texts.RoleWord(changed.Role)}.", InfoSeverity.Success);
+        _message.Show(F("{0} ist jetzt {1}.", "{0} is now {1}.", changed.Name.Length > 0 ? changed.Name : changed.Email, Texts.RoleWord(changed.Role)), InfoSeverity.Success);
         await Reload();
     }, null);
 
     private Task RemovePersonAsync(DriveSharePerson person) => RunAsync(async () =>
     {
         await FilesService.RemovePersonAsync(_item, person);
-        _message.Show($"Nicht mehr mit {(person.Name.Length > 0 ? person.Name : person.Email)} geteilt.", InfoSeverity.Success);
+        _message.Show(F("Nicht mehr mit {0} geteilt.", "No longer shared with {0}.", person.Name.Length > 0 ? person.Name : person.Email), InfoSeverity.Success);
         await Reload();
     }, null);
 
@@ -455,7 +455,7 @@ public sealed class ShareDialog : MatWindow
     internal static ComboBox RoleChoice(DriveShareRole role)
     {
         var box = new ComboBox { ItemsSource = new[] { Texts.RoleWord(DriveShareRole.Viewer), Texts.RoleWord(DriveShareRole.Editor) }, SelectedIndex = (int)role - 1, MinWidth = 140 };
-        Avalonia.Automation.AutomationProperties.SetName(box, "Rolle");
+        Avalonia.Automation.AutomationProperties.SetName(box, T("Rolle", "Role"));
         return box;
     }
 }
@@ -470,8 +470,8 @@ public sealed class LinkRow : Border
         Padding = new Thickness(14, 10);
         var url = new SelectableTextBlock { Text = link.Url, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, FontSize = MatTokens.Type.FsSm };
         url.Use(TextBlock.FontFamilyProperty, "Mat.Mono");
-        CopyButton = PageLayout.Named(new Button { Content = new MatIcon { Icon = "copy", Size = 16 } }.Themed("MatButton.Icon"), "Link kopieren");
-        ToolTip.SetTip(CopyButton, "Link kopieren");
+        CopyButton = PageLayout.Named(new Button { Content = new MatIcon { Icon = "copy", Size = 16 } }.Themed("MatButton.Icon"), T("Link kopieren", "Copy link"));
+        ToolTip.SetTip(CopyButton, T("Link kopieren", "Copy link"));
         var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         top.Children.Add(url);
         Grid.SetColumn(CopyButton, 1);
@@ -479,25 +479,25 @@ public sealed class LinkRow : Border
 
         var facts = new List<string>
         {
-            link.HasPassword ? "Mit Passwort" : "Ohne Passwort",
-            link.ExpiresAt is { } expires ? $"gültig bis {expires.ToLocalTime():dd.MM.yyyy}" : "unbegrenzt gültig",
+            link.HasPassword ? T("Mit Passwort", "With password") : T("Ohne Passwort", "No password"),
+            link.ExpiresAt is { } expires ? F("gültig bis {0:d}", "valid until {0:d}", expires.ToLocalTime()) : T("unbegrenzt gültig", "no expiry"),
         };
         if (isFolder)
         {
-            facts.Add(link.AllowUpload ? "Hochladen erlaubt" : "kein Hochladen");
+            facts.Add(link.AllowUpload ? T("Hochladen erlaubt", "uploads allowed") : T("kein Hochladen", "no uploads"));
         }
 
-        facts.Add(link.AllowDownload ? "Herunterladen erlaubt" : "nur ansehen");
-        facts.Add($"{Texts.Count(link.Visits, "Aufruf", "Aufrufe")} · {Texts.Count(link.Downloads, "Download", "Downloads")}");
+        facts.Add(link.AllowDownload ? T("Herunterladen erlaubt", "downloads allowed") : T("nur ansehen", "view only"));
+        facts.Add($"{Texts.Count(link.Visits, "Aufruf", "Aufrufe", "visit", "visits")} · {Texts.Count(link.Downloads, "Download", "Downloads", "download", "downloads")}");
         FactsText = string.Join(" · ", facts);
         var detail = new TextBlock { Text = FactsText, TextWrapping = TextWrapping.Wrap, FontSize = MatTokens.Type.FsSm }.Themed("MatText.Muted");
-        EditButton = PageLayout.Button("edit", "Ändern");
-        DeleteButton = PageLayout.Button("trash", "Löschen");
+        EditButton = PageLayout.Button("edit", T("Ändern", "Edit"));
+        DeleteButton = PageLayout.Button("trash", T("Löschen", "Delete"));
         DeleteButton.Themed("MatButton.Danger");
         var panel = new StackPanel { Spacing = 6, Children = { top, detail } };
         if (link.Note is { Length: > 0 } note)
         {
-            panel.Children.Add(new TextBlock { Text = $"„{note}“", TextWrapping = TextWrapping.Wrap, FontStyle = FontStyle.Italic });
+            panel.Children.Add(new TextBlock { Text = F("„{0}“", "“{0}”", note),TextWrapping = TextWrapping.Wrap, FontStyle = FontStyle.Italic });
         }
 
         panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { EditButton, DeleteButton } });
@@ -536,8 +536,8 @@ public sealed class PersonRow : Grid
         RoleBox = ShareDialog.RoleChoice(person.Role);
         SetColumn(RoleBox, 2);
         Children.Add(RoleBox);
-        RemoveButton = PageLayout.Named(new Button { Content = new MatIcon { Icon = "x", Size = 16 } }.Themed("MatButton.Icon"), $"{person.Email} entfernen");
-        ToolTip.SetTip(RemoveButton, "Nicht mehr teilen");
+        RemoveButton = PageLayout.Named(new Button { Content = new MatIcon { Icon = "x", Size = 16 } }.Themed("MatButton.Icon"), F("{0} entfernen", "Remove {0}", person.Email));
+        ToolTip.SetTip(RemoveButton, T("Nicht mehr teilen", "Stop sharing"));
         RemoveButton.VerticalAlignment = VerticalAlignment.Center;
         SetColumn(RemoveButton, 3);
         Children.Add(RemoveButton);

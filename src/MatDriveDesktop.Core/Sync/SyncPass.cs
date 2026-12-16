@@ -114,7 +114,7 @@ public sealed partial class SyncEngine
             {
                 if (++resets > 2)
                 {
-                    throw new InvalidOperationException("Der Server setzt den Änderungsverlauf immer wieder zurück.");
+                    throw new InvalidOperationException(T("Der Server setzt den Änderungsverlauf immer wieder zurück.", "The server keeps resetting its change history."));
                 }
 
                 Log.Info("The feed was reset: listing the drive from the start");
@@ -214,7 +214,7 @@ public sealed partial class SyncEngine
             {
                 if (_db.LoadBase().Count > 0)
                 {
-                    engine.SetStatus(new SyncStatus(SyncState.Error, "Der MatDrive-Ordner fehlt – er wurde verschoben oder gelöscht.") { LastSync = engine._lastSync });
+                    engine.SetStatus(new SyncStatus(SyncState.Error, T("Der MatDrive-Ordner fehlt – er wurde verschoben oder gelöscht.", "The MatDrive folder is missing – it was moved or deleted.")) { LastSync = engine._lastSync });
                     return new PassResult(0, 0, 0, 0, 0, 1, false, null);
                 }
 
@@ -223,7 +223,7 @@ public sealed partial class SyncEngine
 
             if (engine._status.State == SyncState.Starting)
             {
-                engine.SetStatus(engine._status with { Message = "Erster Abgleich …" });
+                engine.SetStatus(engine._status with { Message = T("Erster Abgleich …", "First sync …") });
             }
 
             _remote = await engine.RefreshRemoteAsync(forceList: false, ct);
@@ -241,7 +241,7 @@ public sealed partial class SyncEngine
             _pending = _localFolders.Count + _remoteFolders.Count + _conflictCopies.Count + _downloads.Count + _uploads.Count + _remoteTrash.Count + _localRecycle.Count;
             if (_pending > 0)
             {
-                engine.SetStatus(new SyncStatus(SyncState.Syncing, $"Synchronisiere {Texts(_pending)} …") { Pending = _pending, LastSync = engine._lastSync });
+                engine.SetStatus(new SyncStatus(SyncState.Syncing, F("Synchronisiere {0} …", "Syncing {0} …", Texts(_pending))) { Pending = _pending, LastSync = engine._lastSync });
             }
 
             await MakeFoldersAsync();
@@ -305,7 +305,7 @@ public sealed partial class SyncEngine
                 var caseOnly = SyncPath.Comparer.Equals(target, entry.Path);
                 if (!caseOnly && _local.ContainsKey(target))
                 {
-                    Problem(target, "Verschieben auf dem Server: hier liegt an dieser Stelle schon etwas – beide bleiben.");
+                    Problem(target, T("Verschieben auf dem Server: hier liegt an dieser Stelle schon etwas – beide bleiben.", "Moved on the server: something is already in that place here – both are kept."));
                     DropSubtree(entry);
                     continue;
                 }
@@ -316,7 +316,7 @@ public sealed partial class SyncEngine
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
-                    Problem(entry.Path, $"Kann nicht verschoben werden: {exception.Message}");
+                    Problem(entry.Path, F("Kann nicht verschoben werden: {0}", "Can’t be moved: {0}", exception.Message));
                     continue;
                 }
 
@@ -324,7 +324,7 @@ public sealed partial class SyncEngine
                 RebaseSubtree(entry.Path, target);
                 SaveBase(_base[id] with { Name = node.Name, ParentId = node.ParentId, Path = target });
                 _moved++;
-                engine.AddActivity(ActivityKind.Moved, target, $"Verschoben (von {entry.Path})");
+                engine.AddActivity(ActivityKind.Moved, target, F("Verschoben (von {0})", "Moved (from {0})", entry.Path));
             }
 
             return Task.CompletedTask;
@@ -453,11 +453,11 @@ public sealed partial class SyncEngine
                     _consumed.Add(target);
                     _moved++;
                     changed = true;
-                    engine.AddActivity(ActivityKind.Moved, target, $"Auf dem Server verschoben (von {entry.Path})");
+                    engine.AddActivity(ActivityKind.Moved, target, F("Auf dem Server verschoben (von {0})", "Moved on the server (from {0})", entry.Path));
                 }
                 catch (DriveApiException exception) when (!exception.IsUnauthorized)
                 {
-                    Problem(target, $"Verschieben auf dem Server ging nicht: {exception.Message}");
+                    Problem(target, F("Verschieben auf dem Server ging nicht: {0}", "Moving on the server failed: {0}", exception.Message));
                     _refreshAgain = true;
                 }
             }
@@ -552,7 +552,7 @@ public sealed partial class SyncEngine
             _consumed.Add(entry.Path);
             if (local.Kind != entry.Kind || node.Kind != entry.Kind)
             {
-                Problem(entry.Path, "Hier ist eine Datei, dort ein Ordner (oder umgekehrt) – bitte eins umbenennen.");
+                Problem(entry.Path, T("Hier ist eine Datei, dort ein Ordner (oder umgekehrt) – bitte eins umbenennen.", "A file here, a folder there (or the other way around) – please rename one."));
                 return;
             }
 
@@ -708,7 +708,7 @@ public sealed partial class SyncEngine
             _consumed.Add(path);
             if (local.Kind != node.Kind)
             {
-                Problem(path, "Hier ist eine Datei, dort ein Ordner (oder umgekehrt) – bitte eins umbenennen.");
+                Problem(path, T("Hier ist eine Datei, dort ein Ordner (oder umgekehrt) – bitte eins umbenennen.", "A file here, a folder there (or the other way around) – please rename one."));
                 return;
             }
 
@@ -756,7 +756,7 @@ public sealed partial class SyncEngine
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
                     kept++;
-                    Problem(item.Path, $"Kann nicht entfernt werden: {exception.Message}");
+                    Problem(item.Path, F("Kann nicht entfernt werden: {0}", "Can’t be removed: {0}", exception.Message));
                 }
 
                 DropBase(item.Id);
@@ -764,7 +764,9 @@ public sealed partial class SyncEngine
 
             _skipBelow.Add(entry.Path);
             engine.AddActivity(ActivityKind.Info, entry.Path,
-                kept == 0 ? "Nicht mehr ausgewählt – nur noch auf dem Server." : $"Nicht mehr ausgewählt – {kept} geänderte Dateien bleiben hier, werden aber nicht mehr abgeglichen.");
+                kept == 0 ? T("Nicht mehr ausgewählt – nur noch auf dem Server.", "No longer selected – only on the server now.")
+                : kept == 1 ? T("Nicht mehr ausgewählt – 1 geänderte Datei bleibt hier, wird aber nicht mehr abgeglichen.", "No longer selected – 1 changed file stays here but is no longer synced.")
+                : F("Nicht mehr ausgewählt – {0} geänderte Dateien bleiben hier, werden aber nicht mehr abgeglichen.", "No longer selected – {0} changed files stay here but are no longer synced.", kept));
         }
 
         // ---- the mass-delete guard ----
@@ -797,7 +799,7 @@ public sealed partial class SyncEngine
                 _remoteTrash.Clear();
                 _localRecycle.Clear();
                 Log.Warning($"Mass-delete guard: {local} deleted here, {remote} removed on the server – waiting for the person");
-                engine.AddActivity(ActivityKind.Info, "", $"{total} Dateien sollen gelöscht werden – MatDrive wartet auf deine Bestätigung.");
+                engine.AddActivity(ActivityKind.Info, "", F("{0} Dateien sollen gelöscht werden – MatDrive wartet auf deine Bestätigung.", "{0} files are about to be deleted – MatDrive is waiting for your confirmation.", total));
                 return prompt;
             }
         }
@@ -824,7 +826,7 @@ public sealed partial class SyncEngine
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
-                    Problem(path, $"Der Ordner kann nicht angelegt werden: {exception.Message}");
+                    Problem(path, F("Der Ordner kann nicht angelegt werden: {0}", "The folder can’t be created: {0}", exception.Message));
                 }
             }
 
@@ -852,12 +854,12 @@ public sealed partial class SyncEngine
                     _local[copy] = entry;
                     _uploads.Add(new Upload(copy, entry, null));
                     _conflicts++;
-                    engine.AddActivity(ActivityKind.Conflict, copy, $"Beide geändert – deine Fassung heißt jetzt „{SyncPath.Name(copy)}“.");
+                    engine.AddActivity(ActivityKind.Conflict, copy, F("Beide geändert – deine Fassung heißt jetzt „{0}“.", "Both changed – your version is now called “{0}”.", SyncPath.Name(copy)));
                     Done();
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
-                    Problem(path, $"Konfliktkopie ging nicht: {exception.Message}");
+                    Problem(path, F("Konfliktkopie ging nicht: {0}", "Conflict copy failed: {0}", exception.Message));
                     _downloads.RemoveAll(d => SyncPath.Comparer.Equals(d.Path, path));
                 }
             }
@@ -900,8 +902,8 @@ public sealed partial class SyncEngine
                 SaveBase(FromNode(node, path, local));
                 Interlocked.Increment(ref _downloaded);
                 engine.AddActivity(ActivityKind.Downloaded, path, local.IsPlaceholder
-                    ? $"Nur online ({Size(node.Size)}) – wird beim Öffnen geladen"
-                    : node.Kind == EntryKind.File ? $"Heruntergeladen ({Size(node.Size)})" : "Angelegt");
+                    ? F("Nur online ({0}) – wird beim Öffnen geladen", "Online only ({0}) – downloaded when opened", Size(node.Size))
+                    : node.Kind == EntryKind.File ? F("Heruntergeladen ({0})", "Downloaded ({0})", Size(node.Size)) : T("Angelegt", "Created"));
             }
             catch (LocalChangedException)
             {
@@ -913,7 +915,7 @@ public sealed partial class SyncEngine
                     var local = await PutAsync(node, path, null);
                     SaveBase(FromNode(node, path, local));
                     Interlocked.Increment(ref _conflicts);
-                    engine.AddActivity(ActivityKind.Conflict, copy, $"Beide geändert – deine Fassung heißt jetzt „{SyncPath.Name(copy)}“.");
+                    engine.AddActivity(ActivityKind.Conflict, copy, F("Beide geändert – deine Fassung heißt jetzt „{0}“.", "Both changed – your version is now called “{0}”.", SyncPath.Name(copy)));
                     if (_replica.Stat(copy) is { } entry)
                     {
                         await UploadAsync(new Upload(copy, entry, null));
@@ -930,7 +932,7 @@ public sealed partial class SyncEngine
             }
             catch (Exception exception) when (IsItemError(exception))
             {
-                Problem(path, $"Herunterladen ging nicht: {Message(exception)}");
+                Problem(path, F("Herunterladen ging nicht: {0}", "Download failed: {0}", Message(exception)));
             }
             finally
             {
@@ -950,7 +952,7 @@ public sealed partial class SyncEngine
             var path = upload.Path;
             if (engine._quotaFull)
             {
-                Problem(path, "Der Speicherplatz ist voll – Hochladen pausiert.");
+                Problem(path, T("Der Speicherplatz ist voll – Hochladen pausiert.", "Your storage is full – uploads paused."));
                 Done(path);
                 return;
             }
@@ -992,7 +994,7 @@ public sealed partial class SyncEngine
                 SaveAndCommit(FromNode(node, path, before));
                 Interlocked.Increment(ref _uploaded);
                 engine.AddActivity(upload.Base is null ? ActivityKind.Created : ActivityKind.Uploaded, path,
-                    upload.Base is null ? $"Hochgeladen ({Size(item.Size)})" : $"Neue Fassung hochgeladen ({Size(item.Size)})");
+                    upload.Base is null ? F("Hochgeladen ({0})", "Uploaded ({0})", Size(item.Size)) : F("Neue Fassung hochgeladen ({0})", "New version uploaded ({0})", Size(item.Size)));
             }
             catch (DriveApiException exception) when (exception.IsChangedMeanwhile && upload.Base is not null)
             {
@@ -1021,7 +1023,7 @@ public sealed partial class SyncEngine
             {
                 engine._quotaFull = true;
                 engine._quotaCheckedAt = DateTimeOffset.UtcNow;
-                Problem(path, "Der Speicherplatz ist voll – Hochladen pausiert, bis wieder Platz ist.");
+                Problem(path, T("Der Speicherplatz ist voll – Hochladen pausiert, bis wieder Platz ist.", "Your storage is full – uploads paused until there is room again."));
             }
             catch (IOException exception) when (exception is not LocalChangedException && File.Exists(SyncPath.Full(_replica.Root, path)))
             {
@@ -1030,7 +1032,7 @@ public sealed partial class SyncEngine
             }
             catch (Exception exception) when (IsItemError(exception))
             {
-                Problem(path, $"Hochladen ging nicht: {Message(exception)}");
+                Problem(path, F("Hochladen ging nicht: {0}", "Upload failed: {0}", Message(exception)));
             }
             finally
             {
@@ -1056,7 +1058,7 @@ public sealed partial class SyncEngine
             _db.ApplyRemote([node], []);
             SaveBase(FromNode(node, path, local));
             Interlocked.Increment(ref _conflicts);
-            engine.AddActivity(ActivityKind.Conflict, copy, $"Beide geändert – deine Fassung heißt jetzt „{SyncPath.Name(copy)}“.");
+            engine.AddActivity(ActivityKind.Conflict, copy, F("Beide geändert – deine Fassung heißt jetzt „{0}“.", "Both changed – your version is now called “{0}”.", SyncPath.Name(copy)));
             if (_replica.Stat(copy) is { } entry)
             {
                 await UploadAsync(new Upload(copy, entry, null));
@@ -1137,11 +1139,11 @@ public sealed partial class SyncEngine
                     }
 
                     _deleted++;
-                    engine.AddActivity(ActivityKind.DeletedHere, entry.Path, "Hier gelöscht – auf dem Server im Papierkorb.");
+                    engine.AddActivity(ActivityKind.DeletedHere, entry.Path, T("Hier gelöscht – auf dem Server im Papierkorb.", "Deleted here – in the trash on the server."));
                 }
                 catch (Exception exception) when (IsItemError(exception))
                 {
-                    Problem(entry.Path, $"Löschen auf dem Server ging nicht: {Message(exception)}");
+                    Problem(entry.Path, F("Löschen auf dem Server ging nicht: {0}", "Deleting on the server failed: {0}", Message(exception)));
                 }
                 finally
                 {
@@ -1161,11 +1163,11 @@ public sealed partial class SyncEngine
                     }
 
                     _deleted++;
-                    engine.AddActivity(ActivityKind.DeletedThere, entry.Path, "Auf dem Server entfernt – hier im Papierkorb.");
+                    engine.AddActivity(ActivityKind.DeletedThere, entry.Path, T("Auf dem Server entfernt – hier im Papierkorb.", "Removed on the server – in the trash here."));
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
-                    Problem(entry.Path, $"Kann nicht in den Papierkorb: {exception.Message}");
+                    Problem(entry.Path, F("Kann nicht in den Papierkorb: {0}", "Can’t move to the trash: {0}", exception.Message));
                 }
                 finally
                 {
@@ -1196,23 +1198,23 @@ public sealed partial class SyncEngine
             SyncStatus status;
             if (prompt is not null)
             {
-                status = new SyncStatus(SyncState.Error, $"{prompt.Total} Dateien sollen gelöscht werden – bitte bestätigen") { MassDelete = prompt };
+                status = new SyncStatus(SyncState.Error, F("{0} Dateien sollen gelöscht werden – bitte bestätigen", "{0} files are about to be deleted – please confirm", prompt.Total)) { MassDelete = prompt };
             }
             else if (engine._quotaFull)
             {
-                status = new SyncStatus(SyncState.Error, "Der Speicherplatz ist voll – Hochladen pausiert");
+                status = new SyncStatus(SyncState.Error, T("Der Speicherplatz ist voll – Hochladen pausiert", "Your storage is full – uploads paused")) { QuotaFull = true };
             }
             else if (errors > 0)
             {
-                status = new SyncStatus(SyncState.Error, errors == 1 ? "1 Element nicht synchronisiert" : $"{errors} Elemente nicht synchronisiert");
+                status = new SyncStatus(SyncState.Error, errors == 1 ? T("1 Element nicht synchronisiert", "1 item not synced") : F("{0} Elemente nicht synchronisiert", "{0} items not synced", errors));
             }
             else if (_deferred)
             {
-                status = new SyncStatus(SyncState.Syncing, "Warte auf Dateien, die gerade geschrieben werden …");
+                status = new SyncStatus(SyncState.Syncing, T("Warte auf Dateien, die gerade geschrieben werden …", "Waiting for files that are being written …"));
             }
             else
             {
-                status = new SyncStatus(SyncState.UpToDate, "Aktuell");
+                status = new SyncStatus(SyncState.UpToDate, T("Aktuell", "Up to date"));
             }
 
             engine.SetStatus(status with { LastSync = engine._lastSync, UsedBytes = quota?.UsedBytes, QuotaBytes = quota?.QuotaBytes, ErrorCount = errors });
@@ -1251,7 +1253,7 @@ public sealed partial class SyncEngine
             }
             catch (DriveApiException exception) when (exception.IsQuotaFull || exception.Status is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Conflict)
             {
-                Problem(path, $"Der Ordner kann auf dem Server nicht angelegt werden: {exception.Message}");
+                Problem(path, F("Der Ordner kann auf dem Server nicht angelegt werden: {0}", "The folder can’t be created on the server: {0}", exception.Message));
                 _refreshAgain = true;
                 return null;
             }
@@ -1265,7 +1267,7 @@ public sealed partial class SyncEngine
                 engine.IncludeHere(item.Id, path);
             }
 
-            engine.AddActivity(ActivityKind.Created, path, "Ordner auf dem Server angelegt");
+            engine.AddActivity(ActivityKind.Created, path, T("Ordner auf dem Server angelegt", "Folder created on the server"));
             return item.Id;
         }
 
@@ -1284,7 +1286,7 @@ public sealed partial class SyncEngine
                 if (engine._quotaFull && (engine._quota.QuotaBytes is null || engine._quota.UsedBytes < engine._quota.QuotaBytes))
                 {
                     engine._quotaFull = false;
-                    engine.AddActivity(ActivityKind.Info, "", "Wieder Platz auf dem Server – Hochladen geht weiter.");
+                    engine.AddActivity(ActivityKind.Info, "", T("Wieder Platz auf dem Server – Hochladen geht weiter.", "Room on the server again – uploads resume."));
                 }
             }
             catch (DriveApiException exception) when (!exception.IsUnauthorized)
@@ -1476,7 +1478,7 @@ public sealed partial class SyncEngine
                 return;
             }
 
-            engine.SetStatus(new SyncStatus(SyncState.Syncing, $"Synchronisiere {Texts(pending)} …")
+            engine.SetStatus(new SyncStatus(SyncState.Syncing, F("Synchronisiere {0} …", "Syncing {0} …", Texts(pending)))
             {
                 Pending = pending,
                 Transfers = transfers,
@@ -1492,7 +1494,7 @@ public sealed partial class SyncEngine
 
         private static string Message(Exception exception) => exception.Message;
 
-        private static string Texts(int count) => count == 1 ? "1 Element" : $"{count} Elemente";
+        private static string Texts(int count) => count == 1 ? T("1 Element", "1 item") : F("{0} Elemente", "{0} items", count);
 
         private static string Size(long bytes) => bytes switch
         {

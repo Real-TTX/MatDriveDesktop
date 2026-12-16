@@ -69,31 +69,38 @@ public static class IntegrationService
     public static IReadOnlyList<IntegrationOption> Options(bool isWindows, bool isMacOS, bool fileProvider)
     {
         var integrated = isWindows
-            ? new IntegrationOption(IntegrationMode.Integrated, "Im Explorer (empfohlen)",
-                "Ein Cloud-Ordner mit eigenem Eintrag im Navigationsbereich und dem Status jeder Datei – Dateien bei Bedarf oder alle Dateien auf diesem Computer.")
+            ? new IntegrationOption(IntegrationMode.Integrated, T("Im Explorer (empfohlen)", "In Explorer (recommended)"),
+                T("Ein Cloud-Ordner mit eigenem Eintrag im Navigationsbereich und dem Status jeder Datei – Dateien bei Bedarf oder alle Dateien auf diesem Computer.",
+                    "A cloud folder with its own entry in the navigation pane and the status of every file – files on demand or all files on this computer."))
             : isMacOS && fileProvider
-                ? new IntegrationOption(IntegrationMode.Integrated, "Im Finder (empfohlen)",
-                    "MatDrive steht im Finder unter „Orte“; jede Datei ist zu sehen und kommt beim Öffnen. Der Finder entscheidet, was auf diesem Mac liegt.")
-                : new IntegrationOption(IntegrationMode.Integrated, isMacOS ? "Im Finder (empfohlen)" : "Im Dateimanager (empfohlen)",
-                    "Diese Fassung von MatDrive bindet den Finder nicht ein: ein Ordner mit jeder ausgewählten Datei – wie „Normaler Ordner“.");
+                ? new IntegrationOption(IntegrationMode.Integrated, T("Im Finder (empfohlen)", "In Finder (recommended)"),
+                    T("MatDrive steht im Finder unter „Orte“; jede Datei ist zu sehen und kommt beim Öffnen. Der Finder entscheidet, was auf diesem Mac liegt.",
+                        "MatDrive is in Finder under “Locations”; every file is visible and comes when you open it. Finder decides what is kept on this Mac."))
+                : new IntegrationOption(IntegrationMode.Integrated, isMacOS ? T("Im Finder (empfohlen)", "In Finder (recommended)") : T("Im Dateimanager (empfohlen)", "In the file manager (recommended)"),
+                    T("Diese Fassung von MatDrive bindet den Finder nicht ein: ein Ordner mit jeder ausgewählten Datei – wie „Normaler Ordner“.",
+                        "This version of MatDrive doesn’t integrate with Finder: a folder with every selected file – like “Plain folder”."));
         return
         [
             integrated,
-            new IntegrationOption(IntegrationMode.PlainFolder, "Normaler Ordner",
-                $"Jede ausgewählte Datei liegt in einem gewöhnlichen Ordner und bleibt aktuell – ohne Eintrag im {(isWindows ? "Explorer" : "Finder")}, ohne Platzhalter und " +
-                "Status-Symbole. Braucht den Platz für alle ausgewählten Dateien."),
-            new IntegrationOption(IntegrationMode.AppOnly, "Nur in der App",
-                "Kein MatDrive-Ordner auf diesem Computer, nichts wird abgeglichen. Du öffnest, lädst hoch und teilst in MatDrive selbst; eine geöffnete Datei liegt im " +
-                "Zwischenspeicher, und was du speicherst, geht gleich hoch."),
+            new IntegrationOption(IntegrationMode.PlainFolder, T("Normaler Ordner", "Plain folder"),
+                F("Jede ausgewählte Datei liegt in einem gewöhnlichen Ordner und bleibt aktuell – ohne Eintrag im {0}, ohne Platzhalter und " +
+                  "Status-Symbole. Braucht den Platz für alle ausgewählten Dateien.",
+                  "Every selected file is kept up to date in an ordinary folder – no entry in {0}, no placeholders or status icons. " +
+                  "Needs the space for all selected files.", isWindows ? "Explorer" : "Finder")),
+            new IntegrationOption(IntegrationMode.AppOnly, T("Nur in der App", "Only in the app"),
+                T("Kein MatDrive-Ordner auf diesem Computer, nichts wird abgeglichen. Du öffnest, lädst hoch und teilst in MatDrive selbst; eine geöffnete Datei liegt im " +
+                  "Zwischenspeicher, und was du speicherst, geht gleich hoch.",
+                  "No MatDrive folder on this computer, nothing is synced. You open, upload and share in MatDrive itself; an opened file is kept in the " +
+                  "cache, and what you save is uploaded right away.")),
         ];
     }
 
     /// <summary>The words of a mode ("Im Explorer", "Normaler Ordner", "Nur in der App") for the summary and the overview.</summary>
     public static string NameOf(IntegrationMode mode) => mode switch
     {
-        IntegrationMode.Integrated => Options().First().Title.Replace(" (empfohlen)", "", StringComparison.Ordinal),
-        IntegrationMode.PlainFolder => "Normaler Ordner",
-        _ => "Nur in der App",
+        IntegrationMode.Integrated => Options().First().Title.Replace(T(" (empfohlen)", " (recommended)"), "", StringComparison.Ordinal),
+        IntegrationMode.PlainFolder => T("Normaler Ordner", "Plain folder"),
+        _ => T("Nur in der App", "Only in the app"),
     };
 
     /// <summary>What switching to <paramref name="target"/> would do now (the confirm dialog says it before <see cref="ChangeAsync"/>).</summary>
@@ -114,21 +121,27 @@ public static class IntegrationService
         {
             var notUploaded = SyncService.UnsyncedLocalFiles(); // the whole folder is given up: what is not on the server yet is named
             var question = fileProviderNow
-                ? "MatDrive verschwindet aus dem Finder und gleicht nichts mehr ab – Dateien öffnest du dann in der App. Änderungen, die noch nicht hochgeladen waren, " +
-                  "legt macOS in einem eigenen Ordner ab; auf dem Server ändert sich nichts."
-                : $"Es gibt dann keinen MatDrive-Ordner mehr, der abgeglichen wird – Dateien öffnest du in der App. Was soll mit dem Ordner {folder} geschehen? " +
+                ? T("MatDrive verschwindet aus dem Finder und gleicht nichts mehr ab – Dateien öffnest du dann in der App. Änderungen, die noch nicht hochgeladen waren, " +
+                    "legt macOS in einem eigenen Ordner ab; auf dem Server ändert sich nichts.",
+                    "MatDrive disappears from Finder and no longer syncs – you then open files in the app. macOS puts changes that weren’t uploaded yet " +
+                    "into a folder of their own; nothing changes on the server.")
+                : F("Es gibt dann keinen MatDrive-Ordner mehr, der abgeglichen wird – Dateien öffnest du in der App. Was soll mit dem Ordner {0} geschehen? ",
+                      "There will be no synced MatDrive folder anymore – you open files in the app. What should happen to the folder {0}? ", folder) +
                   (account.SyncRootPath.Length > 0
-                      ? "Behalten: heruntergeladene Dateien bleiben als normale Dateien, Dateien, die nur online waren, verschwinden aus ihm (sie bleiben auf dem Server)."
-                      : "Behalten: er bleibt mit allen Dateien liegen, nur nicht mehr verbunden.") +
-                  " In den Papierkorb: er lässt sich von dort wiederherstellen. Auf dem Server ändert sich nichts.";
-            return new IntegrationChange(from, target, "Nur in der App?", question + NotUploadedText(notUploaded), "Nur in der App verwenden",
+                      ? T("Behalten: heruntergeladene Dateien bleiben als normale Dateien, Dateien, die nur online waren, verschwinden aus ihm (sie bleiben auf dem Server).",
+                          "Keep: downloaded files stay as ordinary files, files that were online only disappear from it (they stay on the server).")
+                      : T("Behalten: er bleibt mit allen Dateien liegen, nur nicht mehr verbunden.", "Keep: it stays with all its files, just no longer connected.")) +
+                  T(" In den Papierkorb: er lässt sich von dort wiederherstellen. Auf dem Server ändert sich nichts.",
+                    " Move to trash: it can be restored from there. Nothing changes on the server.");
+            return new IntegrationChange(from, target, T("Nur in der App?", "Only in the app?"), question + NotUploadedText(notUploaded), T("Nur in der App verwenden", "Use only in the app"),
                 AsksAboutFolder: !fileProviderNow && Directory.Exists(folder), NeedsFolderSetup: false, 0, 0, null, notUploaded);
         }
 
         if (from == IntegrationMode.AppOnly)
         {
             return new IntegrationChange(from, target, $"{name}?",
-                "MatDrive legt wieder einen Ordner an und gleicht ihn ab. Wähle zuerst, wo er liegt und was auf diesem Computer liegen soll.", "Weiter",
+                T("MatDrive legt wieder einen Ordner an und gleicht ihn ab. Wähle zuerst, wo er liegt und was auf diesem Computer liegen soll.",
+                    "MatDrive creates a folder again and syncs it. First choose where it goes and what should be on this computer."), T("Weiter", "Next"),
                 AsksAboutFolder: false, NeedsFolderSetup: !SetupService.UsesFileProviderFor(target), 0, 0, null, []);
         }
 
@@ -137,32 +150,46 @@ public static class IntegrationService
             if (fileProviderNow)
             {
                 var bytes = SyncService.FolderSizes()?.SelectedBytes(account.Selection) ?? 0;
-                return new IntegrationChange(from, target, "Normaler Ordner?",
-                    $"MatDrive verschwindet aus dem Finder (Änderungen, die noch nicht hochgeladen waren, legt macOS in einem eigenen Ordner ab). Danach lädt MatDrive " +
-                    $"alle ausgewählten Dateien in den Ordner {folder} herunter{(bytes > 0 ? $" ({FormatSize(bytes)})" : "")} und hält ihn aktuell.",
-                    "Normalen Ordner verwenden", false, false, 0, bytes, SpaceWarningFor(folder, bytes), []);
+                return new IntegrationChange(from, target, T("Normaler Ordner?", "Plain folder?"),
+                    F("MatDrive verschwindet aus dem Finder (Änderungen, die noch nicht hochgeladen waren, legt macOS in einem eigenen Ordner ab). Danach lädt MatDrive " +
+                      "alle ausgewählten Dateien in den Ordner {0} herunter{1} und hält ihn aktuell.",
+                      "MatDrive disappears from Finder (macOS puts changes that weren’t uploaded yet into a folder of their own). Then MatDrive downloads " +
+                      "all selected files into the folder {0}{1} and keeps it up to date.",
+                      folder, bytes > 0 ? $" ({FormatSize(bytes)})" : ""),
+                    T("Normalen Ordner verwenden", "Use a plain folder"), false, false, 0, bytes, SpaceWarningFor(folder, bytes), []);
             }
 
             var (files, onlineBytes) = FilesOnDemand.OnlineOnly(account);
             var download = files > 0
-                ? $"Zuerst lädt MatDrive alle Dateien herunter, die bisher nur online waren ({files} {(files == 1 ? "Datei" : "Dateien")}, {FormatSize(onlineBytes)}) – " +
-                  "wie bei „Alle Dateien herunterladen“. "
+                ? F("Zuerst lädt MatDrive alle Dateien herunter, die bisher nur online waren ({0} {1}, {2}) – " +
+                    "wie bei „Alle Dateien herunterladen“. ",
+                    "First MatDrive downloads all files that were online only so far ({0} {1}, {2}) – " +
+                    "as with “Download all files”. ",
+                    files, files == 1 ? T("Datei", "file") : T("Dateien", "files"), FormatSize(onlineBytes))
                 : "";
             var explorer = OperatingSystem.IsWindows() ? "Explorer" : "Finder";
-            return new IntegrationChange(from, target, "Normaler Ordner?",
-                $"{download}Danach ist {folder} ein gewöhnlicher Ordner: kein Eintrag mehr im Navigationsbereich des {explorer}s, keine Platzhalter und Status-Symbole. " +
+            return new IntegrationChange(from, target, T("Normaler Ordner?", "Plain folder?"),
+                download + F("Danach ist {0} ein gewöhnlicher Ordner: kein Eintrag mehr im Navigationsbereich des {1}s, keine Platzhalter und Status-Symbole. " +
                 "Der Inhalt bleibt gleich und wird weiter abgeglichen.",
-                "Normalen Ordner verwenden", false, false, files, onlineBytes, SpaceWarningFor(folder, onlineBytes), []);
+                "Then {0} is an ordinary folder: no entry in the {1} navigation pane anymore, no placeholders or status icons. " +
+                "The content stays the same and keeps being synced.", folder, explorer),
+                T("Normalen Ordner verwenden", "Use a plain folder"), false, false, files, onlineBytes, SpaceWarningFor(folder, onlineBytes), []);
         }
 
         // to Explorer / Finder
         var integratedQuestion = OperatingSystem.IsWindows()
-            ? $"{folder} wird ein Cloud-Ordner im Explorer: mit eigenem Eintrag im Navigationsbereich und dem Status jeder Datei. Die Dateien bleiben, wie sie sind" +
-              (settings.FilesOnDemand ? "; was du lange nicht brauchst, kannst du mit „Speicherplatz freigeben“ nur online halten." : ".")
+            ? F("{0} wird ein Cloud-Ordner im Explorer: mit eigenem Eintrag im Navigationsbereich und dem Status jeder Datei. Die Dateien bleiben, wie sie sind",
+                "{0} becomes a cloud folder in Explorer: with its own entry in the navigation pane and the status of every file. The files stay as they are", folder) +
+              (settings.FilesOnDemand
+                  ? T("; was du lange nicht brauchst, kannst du mit „Speicherplatz freigeben“ nur online halten.",
+                      "; what you don’t need for a long time you can keep online only with “Free up space”.")
+                  : ".")
             : SetupService.UsesFileProviderFor(target)
-                ? $"MatDrive erscheint im Finder unter „Orte“ und der Finder hält die Dateien. Der Ordner {folder} bleibt mit allen Dateien liegen, wird aber nicht mehr abgeglichen."
-                : "Diese Fassung von MatDrive bindet den Finder nicht ein – der Ordner bleibt, wie er ist.";
-        return new IntegrationChange(from, target, $"{name}?", integratedQuestion, $"{name} verwenden", false, false, 0, 0, null, []);
+                ? F("MatDrive erscheint im Finder unter „Orte“ und der Finder hält die Dateien. Der Ordner {0} bleibt mit allen Dateien liegen, wird aber nicht mehr abgeglichen.",
+                    "MatDrive appears in Finder under “Locations” and Finder keeps the files. The folder {0} stays with all its files but is no longer synced.", folder)
+                : T("Diese Fassung von MatDrive bindet den Finder nicht ein – der Ordner bleibt, wie er ist.",
+                    "This version of MatDrive doesn’t integrate with Finder – the folder stays as it is.");
+        return new IntegrationChange(from, target, $"{name}?", integratedQuestion, F("{0} verwenden", "Use “{0}”", name), false, false, 0, 0, null, []);
     }
 
     /// <summary>
@@ -174,7 +201,7 @@ public static class IntegrationService
         AccessPolicy.EnsureConfigurationEditable();
         if (!Enum.IsDefined(target) || !Enum.IsDefined(folderAfter))
         {
-            throw new BusinessException("Diese Auswahl gibt es nicht.");
+            throw new BusinessException(T("Diese Auswahl gibt es nicht.", "This choice doesn’t exist."));
         }
 
         var settings = SettingsService.Get();
@@ -246,8 +273,9 @@ public static class IntegrationService
             return "";
         }
 
-        var examples = string.Join(", ", files.Take(3)) + (files.Count > 3 ? $" und {files.Count - 3} weitere" : "");
-        return $"\n\nNoch nicht hochgeladen: {examples}. Sie bleiben im Ordner (oder im Papierkorb), auf dem Server fehlen sie – lieber erst warten, bis MatDrive aktuell ist?";
+        var examples = string.Join(", ", files.Take(3)) + (files.Count > 3 ? F(" und {0} weitere", " and {0} more", files.Count - 3) : "");
+        return F("\n\nNoch nicht hochgeladen: {0}. Sie bleiben im Ordner (oder im Papierkorb), auf dem Server fehlen sie – lieber erst warten, bis MatDrive aktuell ist?",
+            "\n\nNot uploaded yet: {0}. They stay in the folder (or in the trash) and are missing on the server – better wait until MatDrive is up to date?", examples);
     }
 
     private static string? SpaceWarningFor(string folder, long bytes)
@@ -258,7 +286,8 @@ public static class IntegrationService
         }
 
         var estimate = new SpaceEstimate(DownloadMode.Everything, bytes, bytes, free);
-        return estimate.Fits ? null : $"Das passt nicht: {FormatSize(bytes)} sollen heruntergeladen werden, auf {FolderRules.DriveName(folder)} sind nur {FormatSize(free)} frei.";
+        return estimate.Fits ? null : F("Das passt nicht: {0} sollen heruntergeladen werden, auf {1} sind nur {2} frei.",
+            "That doesn’t fit: {0} would be downloaded, only {2} are free on {1}.", FormatSize(bytes), FolderRules.DriveName(folder), FormatSize(free));
     }
 
     /// <summary>"1,50 GB" (the same words as the UI's Ui.FormatSize).</summary>
@@ -279,6 +308,7 @@ public static class IntegrationService
         }
 
         var format = value >= 100 ? "0" : value >= 10 ? "0.0" : "0.00";
-        return value.ToString(format, System.Globalization.CultureInfo.GetCultureInfo("de-DE")) + " " + units[unit];
+        var culture = IsGerman ? System.Globalization.CultureInfo.GetCultureInfo("de-DE") : System.Globalization.CultureInfo.DefaultThreadCurrentCulture ?? System.Globalization.CultureInfo.CurrentCulture;
+        return value.ToString(format, culture) + " " + units[unit];
     }
 }

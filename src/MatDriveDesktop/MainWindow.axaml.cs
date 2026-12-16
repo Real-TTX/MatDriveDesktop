@@ -52,11 +52,11 @@ public partial class MainWindow : MatWindow
         };
 
         var command = Ui.CommandKey.Name;
-        _navOverview = new MatNavItem("dashboard", "Übersicht", $"{command}+1");
-        _navFiles = new MatNavItem("folder", "Dateien", $"{command}+2");
-        _navActivity = new MatNavItem("activity", "Aktivität", $"{command}+3");
-        _navSelection = new MatNavItem("list-checks", "Auswahl", $"{command}+4");
-        _navSettings = new MatNavItem("settings", "Einstellungen", $"{command}+,");
+        _navOverview = new MatNavItem("dashboard", T("Übersicht", "Overview"), $"{command}+1");
+        _navFiles = new MatNavItem("folder", T("Dateien", "Files"), $"{command}+2");
+        _navActivity = new MatNavItem("activity", T("Aktivität", "Activity"), $"{command}+3");
+        _navSelection = new MatNavItem("list-checks", T("Auswahl", "Selection"), $"{command}+4");
+        _navSettings = new MatNavItem("settings", T("Einstellungen", "Settings"), $"{command}+,");
         Sidebar.Items.AddRange([_navOverview, _navFiles, _navActivity, _navSelection]);
         Sidebar.Settings = _navSettings;
         Sidebar.Version = AppInfo.Version;
@@ -319,12 +319,17 @@ public partial class MainWindow : MatWindow
         StatusIcon.Use(MatIcon.ForegroundProperty, Texts.StateToken(state));
         (StatusText.Text, var tip, var name) = state switch
         {
-            SyncState.SignedOut => ($"{status.Message} – anmelden", "Mit MatCloud oder einem MatDrive anmelden", "Anmelden"),
-            SyncState.SetupRequired => ($"{status.Message} – fortsetzen", "Ordner und Auswahl festlegen, dann startet der Abgleich", "Einrichtung fortsetzen"),
-            SyncState.Paused => ($"{SyncService.PausedMessage()} – fortsetzen", "Den Abgleich fortsetzen", "Fortsetzen"),
-            SyncState.Error => (status.Message, "Was nicht geklappt hat, steht in der Übersicht und unter Aktivität", "Übersicht"),
-            _ when SyncService.IsAppOnly => (Texts.StatusLine(status), "MatDrive ist nur in der App: Dateien öffnest du hier, nichts wird abgeglichen", "Übersicht"),
-            _ => (Texts.StatusLine(status), "Den Abgleich für 30 Minuten pausieren", "Pausieren"),
+            SyncState.SignedOut => (F("{0} – anmelden", "{0} – sign in", status.Message), T("Mit MatCloud oder einem MatDrive anmelden", "Sign in with MatCloud or a MatDrive"),
+                T("Anmelden", "Sign in")),
+            SyncState.SetupRequired => (F("{0} – fortsetzen", "{0} – continue", status.Message),
+                T("Ordner und Auswahl festlegen, dann startet der Abgleich", "Choose the folder and the selection, then syncing starts"), T("Einrichtung fortsetzen", "Continue setup")),
+            SyncState.Paused => (F("{0} – fortsetzen", "{0} – resume", SyncService.PausedMessage()), T("Den Abgleich fortsetzen", "Resume syncing"), T("Fortsetzen", "Resume")),
+            SyncState.Error => (status.Message, T("Was nicht geklappt hat, steht in der Übersicht und unter Aktivität", "What did not work is shown in Overview and under Activity"),
+                T("Übersicht", "Overview")),
+            _ when SyncService.IsAppOnly => (Texts.StatusLine(status),
+                T("MatDrive ist nur in der App: Dateien öffnest du hier, nichts wird abgeglichen", "MatDrive is only in the app: you open files here, nothing is synced"),
+                T("Übersicht", "Overview")),
+            _ => (Texts.StatusLine(status), T("Den Abgleich für 30 Minuten pausieren", "Pause syncing for 30 minutes"), T("Pausieren", "Pause")),
         };
         ToolTip.SetTip(StatusButton, tip);
         AutomationProperties.SetName(StatusButton, name);
@@ -366,10 +371,10 @@ public partial class MainWindow : MatWindow
     {
         var account = AccountService.Current;
         var status = SyncService.Status;
-        AccountText.Text = account.IsSignedIn ? account.UserName : "Anmelden";
+        AccountText.Text = account.IsSignedIn ? account.UserName : T("Anmelden", "Sign in");
         AccountDot.IsVisible = account.IsSignedIn;
         AccountDot.Use(Shape.FillProperty, Texts.StateToken(SyncService.IsPaused ? SyncState.Paused : status.State));
-        var tip = account.IsSignedIn ? $"{Texts.ServerKindName(account.Kind)} · {account.ServerUrl}\n{status.Message}" : "Mit MatCloud oder einem MatDrive anmelden";
+        var tip = account.IsSignedIn ? $"{Texts.ServerKindName(account.Kind)} · {account.ServerUrl}\n{status.Message}" : T("Mit MatCloud oder einem MatDrive anmelden", "Sign in with MatCloud or a MatDrive");
         ToolTip.SetTip(AccountButton, tip);
         AutomationProperties.SetName(AccountButton, AccountText.Text);
     }

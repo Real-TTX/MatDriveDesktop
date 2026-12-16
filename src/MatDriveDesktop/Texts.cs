@@ -1,3 +1,4 @@
+using MatDesktop;
 using MatDriveDesktop.Core.Models;
 using MatDriveDesktop.Core.Sync;
 
@@ -9,17 +10,21 @@ internal static class Texts
     /// <summary>"1 Datei", "3 Dateien".</summary>
     public static string Count(int count, string one, string many) => count == 1 ? $"1 {one}" : $"{count} {many}";
 
+    /// <summary>"1 Datei", "3 Dateien" / "1 file", "3 files" in the language of the UI.</summary>
+    public static string Count(int count, string one, string many, string oneEnglish, string manyEnglish) =>
+        MatLanguage.IsGerman ? Count(count, one, many) : Count(count, oneEnglish, manyEnglish);
+
     /// <summary>The state in one word (the tray, the overview).</summary>
     public static string StateWord(SyncState state) => state switch
     {
-        SyncState.UpToDate => "Aktuell",
-        SyncState.Syncing => "Synchronisiert …",
-        SyncState.Starting => "Startet …",
-        SyncState.Paused => "Pausiert",
-        SyncState.Offline => "Offline",
-        SyncState.Error => "Fehler",
-        SyncState.SetupRequired => "Nicht eingerichtet",
-        _ => "Nicht angemeldet",
+        SyncState.UpToDate => T("Aktuell", "Up to date"),
+        SyncState.Syncing => T("Synchronisiert …", "Syncing …"),
+        SyncState.Starting => T("Startet …", "Starting …"),
+        SyncState.Paused => T("Pausiert", "Paused"),
+        SyncState.Offline => T("Offline", "Offline"),
+        SyncState.Error => T("Fehler", "Error"),
+        SyncState.SetupRequired => T("Nicht eingerichtet", "Not set up"),
+        _ => T("Nicht angemeldet", "Not signed in"),
     };
 
     /// <summary>The icon of a state (the sprite of MatDesktop).</summary>
@@ -46,16 +51,16 @@ internal static class Texts
 
     public static string ActivityWord(ActivityKind kind) => kind switch
     {
-        ActivityKind.Downloaded => "Heruntergeladen",
-        ActivityKind.Uploaded => "Hochgeladen",
-        ActivityKind.Created => "Neu hochgeladen",
-        ActivityKind.Moved => "Verschoben",
-        ActivityKind.DeletedHere => "Hier gelöscht",
-        ActivityKind.DeletedThere => "Dort gelöscht",
-        ActivityKind.Conflict => "Konflikt",
-        ActivityKind.Error => "Fehler",
-        ActivityKind.Changed => "Geändert",
-        _ => "Hinweis",
+        ActivityKind.Downloaded => T("Heruntergeladen", "Downloaded"),
+        ActivityKind.Uploaded => T("Hochgeladen", "Uploaded"),
+        ActivityKind.Created => T("Neu hochgeladen", "Uploaded as new"),
+        ActivityKind.Moved => T("Verschoben", "Moved"),
+        ActivityKind.DeletedHere => T("Hier gelöscht", "Deleted here"),
+        ActivityKind.DeletedThere => T("Dort gelöscht", "Deleted there"),
+        ActivityKind.Conflict => T("Konflikt", "Conflict"),
+        ActivityKind.Error => T("Fehler", "Error"),
+        ActivityKind.Changed => T("Geändert", "Changed"),
+        _ => T("Hinweis", "Note"),
     };
 
     public static string ActivityIcon(ActivityKind kind) => kind switch
@@ -104,10 +109,10 @@ internal static class Texts
     /// <summary>Where an item is on this computer, in a word or two (the column of "Dateien"); empty: no column.</summary>
     public static string PresenceWord(LocalPresence presence) => presence switch
     {
-        LocalPresence.Here => "Auf diesem Computer",
-        LocalPresence.OnlineOnly => "Nur online",
-        LocalPresence.NotSelected => "Nicht ausgewählt",
-        LocalPresence.Pending => "Noch nicht hier",
+        LocalPresence.Here => T("Auf diesem Computer", "On this computer"),
+        LocalPresence.OnlineOnly => T("Nur online", "Online only"),
+        LocalPresence.NotSelected => T("Nicht ausgewählt", "Not selected"),
+        LocalPresence.Pending => T("Noch nicht hier", "Not here yet"),
         _ => "",
     };
 
@@ -127,23 +132,23 @@ internal static class Texts
     };
 
     /// <summary>The role of a person an item is shared with.</summary>
-    public static string RoleWord(MatCloud.Contract.Drive.DriveShareRole role) => role == MatCloud.Contract.Drive.DriveShareRole.Editor ? "Bearbeiter" : "Leser";
+    public static string RoleWord(MatCloud.Contract.Drive.DriveShareRole role) => role == MatCloud.Contract.Drive.DriveShareRole.Editor ? T("Bearbeiter", "Editor") : T("Leser", "Viewer");
 
     /// <summary>What a role may do (the hint beside the choice).</summary>
     public static string RoleHint(MatCloud.Contract.Drive.DriveShareRole role) => role == MatCloud.Contract.Drive.DriveShareRole.Editor
-        ? "darf ansehen, herunterladen und ändern"
-        : "darf ansehen und herunterladen";
+        ? T("darf ansehen, herunterladen und ändern", "can view, download and change")
+        : T("darf ansehen und herunterladen", "can view and download");
 
     /// <summary>How a version came, in German words (the server's <c>origin</c>).</summary>
     public static string OriginWord(string? origin) => origin?.ToLowerInvariant() switch
     {
-        "upload" => "Im Browser hochgeladen",
-        "app" => "Aus einer App",
-        "webdav" => "Über WebDAV",
-        "office" => "Office im Browser",
-        "editor" => "Texteditor im Browser",
-        "restore" => "Wiederhergestellt",
-        "copy" => "Kopiert",
+        "upload" => T("Im Browser hochgeladen", "Uploaded in the browser"),
+        "app" => T("Aus einer App", "From an app"),
+        "webdav" => T("Über WebDAV", "Through WebDAV"),
+        "office" => T("Office im Browser", "Office in the browser"),
+        "editor" => T("Texteditor im Browser", "Text editor in the browser"),
+        "restore" => T("Wiederhergestellt", "Restored"),
+        "copy" => T("Kopiert", "Copied"),
         null or "" => "–",
         var other => other,
     };
@@ -152,7 +157,7 @@ internal static class Texts
     public static string StatusLine(SyncStatus status) => status.State switch
     {
         SyncState.UpToDate when Core.Business.SyncService.IsAppOnly => status.Message,
-        SyncState.UpToDate when status.LastSync is { } last => $"Aktuell · {Ui.FormatTime(last)}",
+        SyncState.UpToDate when status.LastSync is { } last => F("Aktuell · {0}", "Up to date · {0}", Ui.FormatTime(last)),
         _ => status.Message,
     };
 }

@@ -142,18 +142,18 @@ public static class CloudFilesRules
 
         if (platform.OsVersion < MinimumWindows)
         {
-            return new LocalModeDecision(LocalMode.FullSync, "Dateien bei Bedarf brauchen Windows 10 Version 1809 oder neuer – hier liegt jede Datei im Ordner.");
+            return new LocalModeDecision(LocalMode.FullSync, T("Dateien bei Bedarf brauchen Windows 10 Version 1809 oder neuer – hier liegt jede Datei im Ordner.", "Files on demand need Windows 10 version 1809 or later – here every file is in the folder."));
         }
 
         if (platform.IsNetworkDrive)
         {
-            return new LocalModeDecision(LocalMode.FullSync, "Der Ordner liegt auf einem Netzlaufwerk: dort gibt es keine Dateien bei Bedarf – jede Datei liegt im Ordner.");
+            return new LocalModeDecision(LocalMode.FullSync, T("Der Ordner liegt auf einem Netzlaufwerk: dort gibt es keine Dateien bei Bedarf – jede Datei liegt im Ordner.", "The folder is on a network drive: there are no files on demand there – every file is in the folder."));
         }
 
         if (!string.Equals(platform.FileSystem, "NTFS", StringComparison.OrdinalIgnoreCase))
         {
-            var system = string.IsNullOrEmpty(platform.FileSystem) ? "Dieses Laufwerk" : $"Das Laufwerk ({platform.FileSystem})";
-            return new LocalModeDecision(LocalMode.FullSync, $"{system} kann keine Dateien bei Bedarf (nur NTFS) – jede Datei liegt im Ordner.");
+            var system = string.IsNullOrEmpty(platform.FileSystem) ? T("Dieses Laufwerk", "This drive") : F("Das Laufwerk ({0})", "The drive ({0})", platform.FileSystem);
+            return new LocalModeDecision(LocalMode.FullSync, F("{0} kann keine Dateien bei Bedarf (nur NTFS) – jede Datei liegt im Ordner.", "{0} can’t do files on demand (NTFS only) – every file is in the folder.", system));
         }
 
         return new LocalModeDecision(wanted, null);
@@ -161,7 +161,7 @@ public static class CloudFilesRules
 
     /// <summary>Windows refused the folder as a cloud folder: the full sync with the reason.</summary>
     public static LocalModeDecision Refused(string reason) =>
-        new(LocalMode.FullSync, $"Windows hat den Ordner nicht als Cloud-Ordner angenommen ({reason}) – jede Datei liegt im Ordner.");
+        new(LocalMode.FullSync, F("Windows hat den Ordner nicht als Cloud-Ordner angenommen ({0}) – jede Datei liegt im Ordner.", "Windows didn’t accept the folder as a cloud folder ({0}) – every file is in the folder.", reason));
 
     /// <summary>What a scan does about a placeholder's pin (only placeholders; <paramref name="inSync"/> = the platform says it equals the server's version).</summary>
     public static PinAction PinActionFor(uint attributes, bool inSync)

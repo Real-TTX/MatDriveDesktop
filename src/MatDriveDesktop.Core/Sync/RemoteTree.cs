@@ -100,7 +100,7 @@ internal sealed class RemoteTree
 
                 if (tree.ByPath.ContainsKey(path))
                 {
-                    problems?.Invoke(path, "Ein anderes Element heißt fast gleich (nur Groß- und Kleinschreibung anders) – dieses wird hier nicht abgelegt.");
+                    problems?.Invoke(path, T("Ein anderes Element heißt fast gleich (nur Groß- und Kleinschreibung anders) – dieses wird hier nicht abgelegt.", "Another item has almost the same name (only upper and lower case differ) – this one isn’t stored here."));
                     continue;
                 }
 
