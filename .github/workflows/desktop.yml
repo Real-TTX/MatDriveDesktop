@@ -156,9 +156,9 @@ jobs:
 
   macos:
     needs: version
-    # Intel runner: the Apple-Silicon runners (macos-latest) often found no free machine; the job cross-compiles osx-arm64 and
-    # osx-x64 either way and signs ad hoc, the tests run as x64 here
-    runs-on: macos-15-intel
+    # The Mac mini (self-hosted runner, /Volumes/Data/actions-runner there) for pushes and manual runs; pull requests stay on
+    # GitHub's macOS, so code from a fork never runs on the Mac mini. The job cross-compiles osx-arm64 and osx-x64 either way.
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || fromJSON('["self-hosted","macOS","ARM64","mac-mini"]') }}
     steps:
       - uses: actions/checkout@v4
 
