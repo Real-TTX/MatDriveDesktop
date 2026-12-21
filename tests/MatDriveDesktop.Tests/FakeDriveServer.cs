@@ -259,11 +259,19 @@ internal sealed class FakeDriveServer : HttpMessageHandler
             await before(cancellationToken); // outside the lock: the test holds an upload while it looks at the page
         }
 
+        if (method == "GET" && path.EndsWith("/content", StringComparison.Ordinal) && BeforeDownload is { } beforeDownload)
+        {
+            await beforeDownload(cancellationToken);
+        }
+
         lock (_gate)
         {
             return Route(method, path, query, body, request);
         }
     }
+
+    /// <summary>Runs before the content of a file is answered (a test holds the downloads in between).</summary>
+    public Func<CancellationToken, Task>? BeforeDownload { get; set; }
 
     /// <summary>Runs before a new file is taken (a test holds the upload in between).</summary>
     public Func<CancellationToken, Task>? BeforeCreateFile { get; set; }

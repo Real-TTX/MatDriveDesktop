@@ -248,6 +248,7 @@ public sealed partial class SyncEngine
             await MakeConflictCopiesAsync();
             await TransferAsync();
             await DeleteAsync();
+            ct.ThrowIfCancellationRequested(); // paused at the very end: "Aktuell" never replaces "Pausiert"
             Finish(prompt);
 
             if (_refreshAgain)
@@ -883,6 +884,7 @@ public sealed partial class SyncEngine
                 await slots.WaitAsync(ct);
                 try
                 {
+                    ct.ThrowIfCancellationRequested(); // a slot a paused transfer gave back starts no other
                     await w.Run();
                 }
                 finally

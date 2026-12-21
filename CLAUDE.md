@@ -46,7 +46,8 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
     trash on the server (unless it changed there: downloaded again); gone there → `Recycle` here (unless changed here: uploaded again as new); new on either
     side → download / upload / adopt when the bytes are equal (5) the **mass-delete guard** (more than 50 deletions, or ≥ 10 and more than 25 % of the files):
     deletions are held, `Status.MassDelete` asks, `AnswerMassDelete(true)` deletes in the next pass, `false` restores (downloads / re-uploads) (6) folders, conflict
-    copies, transfers (4 at once, small first), deletions last.
+    copies, transfers (4 at once, small first), deletions last. A pause ends a running pass and one just starting
+    (`SyncEngine.BeginPass` and `SetPaused` in one lock: saving the setting kicks a pass right before the pause) and no further transfer begins.
   - **Transfers:** downloads go to `name.<etag>.matdrive-part` (resumed with a range when a part of the same version is there), checked against the SHA-256,
     then replace the target at once (mtime = the server's); a target changed meanwhile → `LocalChangedException` → conflict copy. Uploads ≤ `SimpleUploadLimit`
     (64 MB) in one request (`POST files` / `PUT content` with If-Match), larger ones through `uploads` in the server's chunk size, the upload id kept in the

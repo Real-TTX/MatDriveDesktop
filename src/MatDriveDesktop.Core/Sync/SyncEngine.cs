@@ -187,7 +187,7 @@ public sealed partial class SyncEngine : IAsyncDisposable
 
         // without the caller's thread: the app's exit blocks the UI thread waiting for this
         await stop.CancelAsync().ConfigureAwait(false);
-        _passCancel?.Cancel();
+        CancelPass();
         foreach (var task in new[] { _loop, _waiter })
         {
             if (task is null)
@@ -220,13 +220,20 @@ public sealed partial class SyncEngine : IAsyncDisposable
         }
     }
 
-    /// <summary>Pauses (a running transfer ends; an upload in pieces resumes later) or resumes.</summary>
+    /// <summary>
+    /// Pauses or resumes. A pass that is running – also one that is just starting – ends: its transfers are broken off (a download goes on from its part file, an
+    /// upload in pieces from its last piece) and no other begins.
+    /// </summary>
     public void SetPaused(bool paused)
     {
-        _paused = paused;
+        lock (_gate)
+        {
+            _paused = paused;
+        }
+
         if (paused)
         {
-            _passCancel?.Cancel();
+            CancelPass();
             SetStatus(new SyncStatus(SyncState.Paused, T("Pausiert", "Paused")) { LastSync = _lastSync, UsedBytes = _quota?.UsedBytes, QuotaBytes = _quota?.QuotaBytes });
         }
         else
@@ -419,13 +426,12 @@ public sealed partial class SyncEngine : IAsyncDisposable
                 return;
             }
 
-            if (_paused)
+            using var passCancel = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            if (!BeginPass(passCancel))
             {
                 continue;
             }
 
-            using var passCancel = CancellationTokenSource.CreateLinkedTokenSource(stop);
-            _passCancel = passCancel;
             try
             {
                 var result = await SyncOnceAsync(passCancel.Token);
@@ -435,8 +441,9 @@ public sealed partial class SyncEngine : IAsyncDisposable
                     _debounce.Change(_options.StableFor + TimeSpan.FromMilliseconds(250), Timeout.InfiniteTimeSpan);
                 }
             }
-            catch (OperationCanceledException) when (stop.IsCancellationRequested || _paused)
+            catch (OperationCanceledException) when (passCancel.IsCancellationRequested)
             {
+                // stopped, or paused (and maybe resumed already: that asked for the next pass)
                 if (stop.IsCancellationRequested)
                 {
                     return;
@@ -467,8 +474,44 @@ public sealed partial class SyncEngine : IAsyncDisposable
             }
             finally
             {
-                _passCancel = null;
+                lock (_gate)
+                {
+                    _passCancel = null;
+                }
             }
+        }
+    }
+
+    /// <summary>A pass begins unless the engine is paused – in one step with <see cref="SetPaused"/>, so a pause meets every pass either before it began or while it can be cancelled.</summary>
+    private bool BeginPass(CancellationTokenSource passCancel)
+    {
+        lock (_gate)
+        {
+            if (_paused)
+            {
+                return false;
+            }
+
+            _passCancel = passCancel;
+            return true;
+        }
+    }
+
+    private void CancelPass()
+    {
+        CancellationTokenSource? pass;
+        lock (_gate)
+        {
+            pass = _passCancel;
+        }
+
+        try
+        {
+            pass?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // it ended by itself meanwhile
         }
     }
 

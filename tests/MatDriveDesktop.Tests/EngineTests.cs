@@ -660,6 +660,92 @@ public sealed class EngineTests : IAsyncLifetime
         await Until(() => pc.Read("Während der Pause.txt") == "wartet");
     }
 
+    /// <summary>
+    /// The pause of the app saves the setting first, which asks for a pass, and pauses the engine right after it: a pass that is just starting must not slip past the pause.
+    /// </summary>
+    [Fact]
+    public async Task A_pass_asked_for_right_before_the_pause_does_not_run_during_it()
+    {
+        var pc = Computer("PC");
+        pc.Engine.Start();
+        await Until(() => pc.Engine.Status.State == SyncState.UpToDate);
+
+        for (var round = 0; round < 40; round++)
+        {
+            var name = $"Runde {round}.txt";
+            pc.Engine.Kick();
+            Thread.SpinWait(round * 200); // another moment of the starting pass each time
+            pc.Engine.SetPaused(true);
+            _server.AddFile(name, "wartet");
+            await Task.Delay(60);
+            Assert.False(pc.Exists(name), $"{name} came during the pause");
+            pc.Engine.SetPaused(false);
+            await Until(() => pc.Exists(name));
+        }
+    }
+
+    [Fact]
+    public async Task A_pause_ends_the_transfers_of_a_running_pass_and_begins_no_other()
+    {
+        var pc = Computer("PC");
+        var asked = 0;
+        var release = new TaskCompletionSource();
+        _server.BeforeDownload = async cancelled =>
+        {
+            Interlocked.Increment(ref asked);
+            await release.Task.WaitAsync(cancelled);
+        };
+        var names = Enumerable.Range(1, 8).Select(number => $"Datei {number}.txt").ToList();
+        names.ForEach(name => _server.AddFile(name, name));
+        pc.Engine.Start();
+        await Until(() => Volatile.Read(ref asked) == pc.Options.MaxParallelTransfers);
+
+        pc.Engine.SetPaused(true);
+        release.SetResult();
+        await Task.Delay(500);
+        Assert.Equal(pc.Options.MaxParallelTransfers, Volatile.Read(ref asked));
+        Assert.DoesNotContain(names, pc.Exists);
+        Assert.Equal(SyncState.Paused, pc.Engine.Status.State);
+
+        pc.Engine.SetPaused(false);
+        await Until(() => names.All(pc.Exists));
+    }
+
+    [Fact]
+    public async Task Resuming_before_the_paused_pass_ended_goes_on_with_the_sync()
+    {
+        var pc = Computer("PC");
+        var states = new List<SyncState>();
+        pc.Engine.StatusChanged += (_, status) =>
+        {
+            lock (states)
+            {
+                states.Add(status.State);
+            }
+        };
+        var held = new TaskCompletionSource();
+        var letGo = new TaskCompletionSource();
+        _server.BeforeDownload = async cancelled =>
+        {
+            held.TrySetResult();
+            await letGo.Task; // the cancelled request ends only after the resume
+            cancelled.ThrowIfCancellationRequested();
+        };
+        _server.AddFile("Kurz pausiert.txt", "da");
+        pc.Engine.Start();
+        await held.Task.WaitAsync(TimeSpan.FromSeconds(15));
+
+        pc.Engine.SetPaused(true);
+        pc.Engine.SetPaused(false);
+        letGo.SetResult();
+
+        await Until(() => pc.Exists("Kurz pausiert.txt"));
+        lock (states)
+        {
+            Assert.DoesNotContain(SyncState.Offline, states);
+        }
+    }
+
     [Fact]
     public void Conflict_names_keep_the_extension_and_say_who_and_when()
     {
