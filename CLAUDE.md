@@ -248,7 +248,7 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
   and de-DE formats; `MATDRIVE_TEST_SYSTEM_CULTURE=en-US` plays an English CI runner – run the tests once with it before a push); `LanguageTests` opens every
   page, settings tab, the setup's steps, Freigeben, Versionen, the sign-in and the tray menu in English and fails for a German word. Snapshots: `--language en`
   draws them in English (German without it); the self test runs in German.
-- **MatDesktop** (`src/MatDriveDesktop/MatDesktop/`) is a COPY from MatDesign (0.6.1, `node ../MatDesign/tools/matdesktop-copy.js src/MatDriveDesktop` from its dev):
+- **MatDesktop** (`src/MatDriveDesktop/MatDesktop/`) is a COPY from MatDesign (0.6.2, `node ../MatDesign/tools/matdesktop-copy.js src/MatDriveDesktop` from its dev):
   never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`. The macOS menu of the program is MatDesktop's (`MatAppMenu.Install` in `App.Initialize`).
 - Icons: `cd tools && npm install && node render-icons.js` renders `branding/*.svg` (copies of `../MatDrive/docs/logo`: `icon.svg` = matdrive-mark,
   `icon-bleed.svg` = maskable, `icon-tray.svg` = mono, `logo-full.svg`) into `branding/png` and `src/MatDriveDesktop/Assets` with Playwright's headless shell
