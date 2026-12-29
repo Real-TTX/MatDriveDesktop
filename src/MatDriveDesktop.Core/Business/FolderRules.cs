@@ -174,6 +174,18 @@ public static class FolderRules
             Add(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
             Add(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
         }
+        else if (OperatingSystem.IsLinux())
+        {
+            // not /media, /mnt and /run/media: that is where other drives are
+            foreach (var system in new[] { "/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/var", "/opt", "/boot", "/dev", "/proc", "/sys", "/root", "/snap" }.Where(system => system != home))
+            {
+                Add(system);
+            }
+
+            Add(Path.Combine(home, ".local"));
+            Add(Path.Combine(home, ".config"));
+            Add(Path.Combine(home, ".cache"));
+        }
         else
         {
             foreach (var system in new[] { "/System", "/Library", "/Applications", "/usr", "/bin", "/sbin", "/etc", "/private", "/var", "/opt", "/dev" })

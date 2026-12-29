@@ -434,7 +434,7 @@ public sealed class SetupTests : IDisposable
         var folders = FolderRules.SystemFolders().ToList();
         var home = Path.TrimEndingDirectorySeparator(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         Assert.Contains(folders, f => f.Folder == home && f.Exactly);
-        Assert.Contains(folders, f => f.Folder == (OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.Windows) : "/System") && !f.Exactly);
+        Assert.Contains(folders, f => f.Folder == (OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.Windows) : OperatingSystem.IsMacOS() ? "/System" : "/usr") && !f.Exactly);
         Assert.Throws<BusinessException>(() => FolderRules.Check(home));
         Assert.Throws<BusinessException>(() => FolderRules.Check(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MatDrive-Test")));
     }

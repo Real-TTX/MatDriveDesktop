@@ -336,7 +336,7 @@ public sealed class FilesTests : IAsyncLifetime
         await pc.SyncTwiceAsync();
 
         Assert.Equal(plan, pc.Engine.ItemAt(pc.Full("Projekte/Plan Ä.txt"))!.Id);
-        Assert.Equal(plan, pc.Engine.ItemAt("\"" + pc.Full("projekte/PLAN Ä.txt") + "\"")!.Id); // case does not matter (Windows, macOS), quotes of the shell go
+        Assert.Equal(plan, pc.Engine.ItemAt("\"" + pc.Full(OperatingSystem.IsLinux() ? "Projekte/Plan Ä.txt" : "projekte/PLAN Ä.txt") + "\"")!.Id); // case does not matter (Windows, macOS), quotes of the shell go
         var folder = pc.Engine.ItemAt(pc.Full("Projekte") + Path.DirectorySeparatorChar)!;
         Assert.Equal(projekte, folder.Id);
         Assert.True(folder.IsFolder);
