@@ -29,16 +29,9 @@ public sealed class SystemRecycleBin : IRecycleBin
             return;
         }
 
-        var trash = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Trash", "files");
-        Directory.CreateDirectory(trash);
-        var target = Path.Combine(trash, Path.GetFileName(fullPath) + "." + DateTime.UtcNow.Ticks);
-        if (Directory.Exists(fullPath))
+        if (!(OperatingSystem.IsLinux() && Business.LinuxApp.MoveToTrash(fullPath)))
         {
-            Directory.Move(fullPath, target);
-        }
-        else
-        {
-            File.Move(fullPath, target);
+            throw new IOException(F("{0} konnte nicht in den Papierkorb gelegt werden.", "{0} couldn’t be moved to the trash.", fullPath));
         }
     }
 
