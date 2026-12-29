@@ -129,6 +129,7 @@ Das Symbol im Infobereich (Windows) und in der Menüleiste (macOS):
 - **Windows:** über den **MatLauncher** – oder `MatDriveSetup.exe` aus den [Releases](https://github.com/Real-TTX/MatDriveDesktop/releases). Für dein
   Benutzerkonto, ohne Administratorrechte; „Beim Anmelden starten“ ist an.
 - **macOS:** `MatDrive-macOS-arm64.dmg` (Apple Silicon) bzw. `-x64.dmg` (Intel), MatDrive nach „Programme“ ziehen.
+- **Linux** (x64): `MatDrive-linux-x64.tar.gz` entpacken und `./install.sh` starten – ohne Root-Rechte; `./install.sh --remove` entfernt es wieder. Der Ordner ist ein gewöhnlicher Ordner: alles darin liegt ganz auf dem Computer.
 
 Beim ersten Start öffnet sich das Fenster zum Anmelden, danach die Einrichtung (so erscheint MatDrive, Ordner, Auswahl, Dateien bei Bedarf); danach lebt MatDrive im
 Infobereich. Die Installation selbst fragt nur das Übliche (Autostart, Verknüpfung, Updates): beim Installieren ist noch niemand angemeldet,
