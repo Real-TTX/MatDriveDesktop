@@ -109,6 +109,7 @@ public sealed class SyncSetupWindow : MatWindow
         {
             var radio = Choice("integration", option.Title, option.Description, option.Mode == _plan.Integration);
             radio.IsEnabled = !_locked;
+            radio.IsVisible = option.IsOffered || option.Mode == _plan.Integration;
             radio.IsCheckedChanged += (_, _) =>
             {
                 if (radio.IsChecked == true)

@@ -4,7 +4,11 @@ using MatDriveDesktop.Core.Models;
 namespace MatDriveDesktop.Core.Business;
 
 /// <summary>One choice of "So erscheint MatDrive auf diesem Computer", in the words of this computer.</summary>
-public sealed record IntegrationOption(IntegrationMode Mode, string Title, string Description);
+public sealed record IntegrationOption(IntegrationMode Mode, string Title, string Description)
+{
+    /// <summary>False: this computer has the choice already under another name (Linux: the plain folder is the first one), so nobody is asked twice.</summary>
+    public bool IsOffered { get; init; } = true;
+}
 
 /// <summary>What happens to the MatDrive folder when MatDrive goes "Nur in der App".</summary>
 public enum FolderAfterAppOnly
@@ -63,7 +67,7 @@ public static class IntegrationService
     /// <summary>"Nur in der App": no local folder, nothing synced.</summary>
     public static bool IsAppOnly => Current == IntegrationMode.AppOnly;
 
-    /// <summary>The three choices with their words for this computer (Windows: Explorer; macOS: Finder – with or without the File Provider of the signed app).</summary>
+    /// <summary>The three choices with their words for this computer (Windows: Explorer; macOS: Finder – with or without the File Provider of the signed app; Linux: one folder).</summary>
     public static IReadOnlyList<IntegrationOption> Options() => Options(OperatingSystem.IsWindows(), OperatingSystem.IsMacOS(), SetupService.FileProviderAvailable);
 
     public static IReadOnlyList<IntegrationOption> Options(bool isWindows, bool isMacOS, bool fileProvider)
@@ -76,8 +80,9 @@ public static class IntegrationService
                 ? new IntegrationOption(IntegrationMode.Integrated, T("Im Finder (empfohlen)", "In Finder (recommended)"),
                     T("MatDrive steht im Finder unter „Orte“; jede Datei ist zu sehen und kommt beim Öffnen. Der Finder entscheidet, was auf diesem Mac liegt.",
                         "MatDrive is in Finder under “Locations”; every file is visible and comes when you open it. Finder decides what is kept on this Mac."))
-                : new IntegrationOption(IntegrationMode.Integrated, isMacOS ? T("Im Finder (empfohlen)", "In Finder (recommended)") : T("Im Dateimanager (empfohlen)", "In the file manager (recommended)"),
-                    !isMacOS ? T("Ein Ordner mit jeder ausgewählten Datei – wie „Normaler Ordner“.", "A folder with every selected file – like “Plain folder”.") : T("Diese Fassung von MatDrive bindet den Finder nicht ein: ein Ordner mit jeder ausgewählten Datei – wie „Normaler Ordner“.",
+                : new IntegrationOption(IntegrationMode.Integrated, isMacOS ? T("Im Finder (empfohlen)", "In Finder (recommended)") : T("Ordner (empfohlen)", "Folder (recommended)"),
+                    !isMacOS ? T("Jede ausgewählte Datei liegt in einem gewöhnlichen Ordner und bleibt aktuell. Braucht den Platz für alle ausgewählten Dateien.",
+                        "Every selected file is kept up to date in an ordinary folder. Needs the space for all selected files.") : T("Diese Fassung von MatDrive bindet den Finder nicht ein: ein Ordner mit jeder ausgewählten Datei – wie „Normaler Ordner“.",
                         "This version of MatDrive doesn’t integrate with Finder: a folder with every selected file – like “Plain folder”."));
         return
         [
@@ -86,7 +91,7 @@ public static class IntegrationService
                 F("Jede ausgewählte Datei liegt in einem gewöhnlichen Ordner und bleibt aktuell – ohne Eintrag im {0}, ohne Platzhalter und " +
                   "Status-Symbole. Braucht den Platz für alle ausgewählten Dateien.",
                   "Every selected file is kept up to date in an ordinary folder – no entry in {0}, no placeholders or status icons. " +
-                  "Needs the space for all selected files.", isWindows ? "Explorer" : isMacOS ? "Finder" : T("Dateimanager", "the file manager"))),
+                  "Needs the space for all selected files.", isWindows ? "Explorer" : isMacOS ? "Finder" : T("Dateimanager", "the file manager"))) { IsOffered = isWindows || isMacOS },
             new IntegrationOption(IntegrationMode.AppOnly, T("Nur in der App", "Only in the app"),
                 T("Kein MatDrive-Ordner auf diesem Computer, nichts wird abgeglichen. Du öffnest, lädst hoch und teilst in MatDrive selbst; eine geöffnete Datei liegt im " +
                   "Zwischenspeicher, und was du speicherst, geht gleich hoch.",

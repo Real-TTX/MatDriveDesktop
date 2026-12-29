@@ -19,6 +19,16 @@ public sealed class IntegrationTests : IDisposable
     public void Dispose() => _data.Dispose();
 
     [Fact]
+    public void Linux_offers_the_folder_once()
+    {
+        var linux = IntegrationService.Options(isWindows: false, isMacOS: false, fileProvider: false);
+        Assert.Equal([IntegrationMode.Integrated, IntegrationMode.AppOnly], linux.Where(option => option.IsOffered).Select(option => option.Mode));
+        Assert.Equal("Ordner (empfohlen)", linux[0].Title);
+        Assert.All(IntegrationService.Options(isWindows: true, isMacOS: false, fileProvider: false), option => Assert.True(option.IsOffered));
+        Assert.All(IntegrationService.Options(isWindows: false, isMacOS: true, fileProvider: true), option => Assert.True(option.IsOffered));
+    }
+
+    [Fact]
     public async Task Only_in_the_app_stops_the_sync_keeps_the_folder_and_opens_files_through_the_cache_then_a_plain_folder_merges_it_again()
     {
         _server.AddFolder("Projekte");

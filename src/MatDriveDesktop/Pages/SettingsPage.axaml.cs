@@ -68,7 +68,7 @@ public partial class SettingsPage : UserControl, IDrivePage
             "Administrators can restrict MatDrive by policy (LockConfiguration, DisableCloud, DisableUpdates) – on Windows in HKLM\\SOFTWARE\\Policies\\MatDrive, on macOS with the configuration profile info.schmoldt.matdrive.desktop.");
         foreach (var option in IntegrationService.Options())
         {
-            var radio = new RadioButton { GroupName = "Integration", Content = option.Title };
+            var radio = new RadioButton { GroupName = "Integration", Content = option.Title, IsVisible = option.IsOffered };
             AutomationProperties.SetName(radio, option.Title);
             ToolTip.SetTip(radio, option.Description);
             radio.IsCheckedChanged += async (_, _) =>
@@ -226,6 +226,7 @@ public partial class SettingsPage : UserControl, IDrivePage
         foreach (var (mode, radio) in _integrationChoices)
         {
             radio.IsChecked = mode == settings.Integration;
+            radio.IsVisible |= mode == settings.Integration;
             radio.IsEnabled = !locked && account.IsSignedIn && !SetupService.IsRequired(account);
         }
 
