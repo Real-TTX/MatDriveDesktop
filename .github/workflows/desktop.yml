@@ -373,3 +373,4 @@ jobs:
           for arch in arm64 x64; do cp "MatDrive-macOS-${arch}.dmg" "MatDrive-${version}-macOS-${arch}.dmg"; done
           gh release create "v${version}" --target "$GITHUB_SHA" --title "MatDrive ${version}" --generate-notes \
             "MatDriveSetup-${version}.exe" "MatDrive-${version}-macOS-arm64.dmg" "MatDrive-${version}-macOS-x64.dmg"
+          gh release upload "v${version}" *-linux-x64.tar.gz
