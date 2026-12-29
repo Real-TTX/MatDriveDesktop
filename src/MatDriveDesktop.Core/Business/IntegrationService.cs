@@ -77,7 +77,7 @@ public static class IntegrationService
                     T("MatDrive steht im Finder unter „Orte“; jede Datei ist zu sehen und kommt beim Öffnen. Der Finder entscheidet, was auf diesem Mac liegt.",
                         "MatDrive is in Finder under “Locations”; every file is visible and comes when you open it. Finder decides what is kept on this Mac."))
                 : new IntegrationOption(IntegrationMode.Integrated, isMacOS ? T("Im Finder (empfohlen)", "In Finder (recommended)") : T("Im Dateimanager (empfohlen)", "In the file manager (recommended)"),
-                    T("Diese Fassung von MatDrive bindet den Finder nicht ein: ein Ordner mit jeder ausgewählten Datei – wie „Normaler Ordner“.",
+                    !isMacOS ? T("Ein Ordner mit jeder ausgewählten Datei – wie „Normaler Ordner“.", "A folder with every selected file – like “Plain folder”.") : T("Diese Fassung von MatDrive bindet den Finder nicht ein: ein Ordner mit jeder ausgewählten Datei – wie „Normaler Ordner“.",
                         "This version of MatDrive doesn’t integrate with Finder: a folder with every selected file – like “Plain folder”."));
         return
         [
@@ -86,7 +86,7 @@ public static class IntegrationService
                 F("Jede ausgewählte Datei liegt in einem gewöhnlichen Ordner und bleibt aktuell – ohne Eintrag im {0}, ohne Platzhalter und " +
                   "Status-Symbole. Braucht den Platz für alle ausgewählten Dateien.",
                   "Every selected file is kept up to date in an ordinary folder – no entry in {0}, no placeholders or status icons. " +
-                  "Needs the space for all selected files.", isWindows ? "Explorer" : "Finder")),
+                  "Needs the space for all selected files.", isWindows ? "Explorer" : isMacOS ? "Finder" : T("Dateimanager", "the file manager"))),
             new IntegrationOption(IntegrationMode.AppOnly, T("Nur in der App", "Only in the app"),
                 T("Kein MatDrive-Ordner auf diesem Computer, nichts wird abgeglichen. Du öffnest, lädst hoch und teilst in MatDrive selbst; eine geöffnete Datei liegt im " +
                   "Zwischenspeicher, und was du speicherst, geht gleich hoch.",
