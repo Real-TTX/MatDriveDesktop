@@ -4,7 +4,7 @@ Guidance for working in this repository. Keep it in sync with the code: update i
 
 ## What MatDrive Desktop is
 
-A **Dropbox-like sync client** for **MatDrive** for Windows and macOS: a folder on the computer (`%USERPROFILE%\MatDrive`, `~/MatDrive`) that is always the same
+A **Dropbox-like sync client** for **MatDrive** for Windows, macOS and Linux: a folder on the computer (`%USERPROFILE%\MatDrive`, `~/MatDrive`) that is always the same
 as the person's **My Drive**, on a **MatCloud** (`https://matcloud.info` or self-hosted; the Drive module there is MatDrive, app id `drive`) or on a **standalone
 MatDrive** (sibling repository `../MatDrive`). **Tray-first**: started at sign-in with `--autostart`, hidden in the tray / menu bar; the window (Übersicht,
 Dateien, Aktivität, Auswahl, Einstellungen, Info) is opened from there. Sharing (links, people), old versions and the whole drive are in the app ("Dateien")
@@ -256,6 +256,11 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
   (never Edge/Chrome). The icon belongs to MatDrive (Matthix.Apps `docs/ICONS.md`): change it there, copy it here, render again.
 - `scripts/package-macos.sh` builds the unsigned fallback `MatDrive.app`, the update zip and the dmg (ad-hoc signature). macOS cannot be run here:
   `docs/MACOS-CHECKS.md` lists what the owner checks on a Mac.
+- **Linux** (x86-64): `scripts/package-linux.sh` builds `MatDrive-linux-x64.tar.gz` with its `install.sh` (no root, `~/.local/opt/MatDrive`; the
+  app's own values in `scripts/linux-app.conf`), `scripts/smoke-linux.sh` installs and starts it on an empty desktop in the CI job `linux`.
+  MatDrive is a plain folder there, every file lies on the computer: no placeholders, and "Normaler Ordner" is not offered a second time
+  (`IntegrationOption.IsOffered`). The three scripts and `LinuxApp.cs` are COPIES from MatLauncher (`tools/linux`; package, places and limits: its
+  docs/LINUX.md): never edit them here, change them there and run `node tools/linux/copy.mjs ../MatDriveDesktop`.
 
 ## Map
 
@@ -320,7 +325,7 @@ tests/MatDriveDesktop.Tests    EngineTests, AccountTests, SetupTests, SetupUiTes
   nightly `nightly-43-20261215` (dev), local `local-20261215` (everything else).
 - Branches: `main` = release, `dev` = nightly. **Commits are authored by Matthias Schmoldt only – no co-author trailers, no other names, no "generated with" lines.**
 - `.github/workflows/desktop.yml`: Windows (test, publish win-x64 single file = `MatDriveSetup.exe`, self test), macOS (test, publish osx-arm64 + osx-x64,
-  `package-macos.sh` → the unsigned fallback dmg/zip), publish (manifest `matdrive-update.json` with `installer`, rolling releases `release-channel` /
+  `package-macos.sh` → the unsigned fallback dmg/zip), Linux (test, publish linux-x64, `package-linux.sh` → tar.gz, `smoke-linux.sh`), publish (manifest `matdrive-update.json` with `installer`, rolling releases `release-channel` /
   `nightly-channel`, versioned release `v<version>` on main). GitHub Actions must be enabled for the repository before the first push builds anything;
   `gh workflow run desktop.yml --ref dev` works before that.
 - MatLauncher: catalog entry `matdrive` (`shortName` `drive`, repository `Real-TTX/MatDriveDesktop`, manifest `matdrive-update.json`, `cloud: true`); MatCloud app id

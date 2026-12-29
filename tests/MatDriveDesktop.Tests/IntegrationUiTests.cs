@@ -118,7 +118,15 @@ public sealed class IntegrationUiTests
         var settings = window.SettingsPage;
         Assert.True(settings.FolderRow.IsVisible);
         var titles = TextsOf(settings.IntegrationChoices);
-        Assert.Contains("Normaler Ordner", titles);
+        if (OperatingSystem.IsLinux())
+        {
+            Assert.DoesNotContain("Normaler Ordner", titles); // the first choice is that folder
+        }
+        else
+        {
+            Assert.Contains("Normaler Ordner", titles);
+        }
+
         Assert.Contains("Nur in der App", titles);
         Assert.Contains(titles, t => t.EndsWith("(empfohlen)", StringComparison.Ordinal));
         Save(window, "Settings-Einbindung");
