@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using MatDesktop;
 
 namespace MatDriveDesktop;
 
@@ -41,6 +42,7 @@ internal static class Program
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<App>()
             .UsePlatformDetect()
+            .UseMatFonts()
             // "Anwendung ins Tray minimieren" on: it starts in the menu bar only, the Dock shows it while its window is open (TrayBehavior); off: an ordinary app.
             // DisableDefaultApplicationMenuItems: the menu of the program has its own items in German (MatAppMenu). Here and not with UseMatAppMenu(): Avalonia keeps
             // only the last MacOSPlatformOptions, the two would undo each other.
