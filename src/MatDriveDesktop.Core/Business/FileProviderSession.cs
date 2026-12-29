@@ -46,6 +46,7 @@ public sealed class FileProviderSession : IAsyncDisposable
     private CancellationTokenSource? _wake;
     private Task? _loop;
     private string? _cursor;
+    private bool _kicked;
     private bool _paused;
     private bool _domainReady;
     private bool? _feedSupported;
@@ -109,8 +110,25 @@ public sealed class FileProviderSession : IAsyncDisposable
         }
     }
 
-    /// <summary>"Jetzt abgleichen", the network is back: the domain is asked again and Finder told to look.</summary>
-    public void Kick() => _wake?.Cancel();
+    /// <summary>"Jetzt abgleichen", the network is back: the domain is asked again and Finder told to look. While a round is at work the next one does it.</summary>
+    public void Kick()
+    {
+        CancellationTokenSource? wake;
+        lock (_gate)
+        {
+            _kicked = true;
+            wake = _wake;
+        }
+
+        try
+        {
+            wake?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // the round has just ended
+        }
+    }
 
     public void SetPaused(bool paused)
     {
@@ -163,7 +181,15 @@ public sealed class FileProviderSession : IAsyncDisposable
         while (!stop.IsCancellationRequested)
         {
             using var wake = CancellationTokenSource.CreateLinkedTokenSource(stop);
-            _wake = wake;
+            lock (_gate)
+            {
+                _wake = wake;
+                if (_kicked)
+                {
+                    wake.Cancel(); // while the round before was at work: this one does not wait
+                }
+            }
+
             try
             {
                 if (!_domainReady)
@@ -212,6 +238,11 @@ public sealed class FileProviderSession : IAsyncDisposable
             catch (OperationCanceledException)
             {
                 // woken: "Jetzt abgleichen", pause / resume – look at the server and tell Finder
+                lock (_gate)
+                {
+                    _kicked = false;
+                }
+
                 if (!_paused && _domainReady && !stop.IsCancellationRequested)
                 {
                     await TryAsync(async () =>
@@ -260,7 +291,10 @@ public sealed class FileProviderSession : IAsyncDisposable
             }
             finally
             {
-                _wake = null;
+                lock (_gate)
+                {
+                    _wake = null;
+                }
             }
         }
     }

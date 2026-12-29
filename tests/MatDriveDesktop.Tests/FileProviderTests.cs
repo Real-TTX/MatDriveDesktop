@@ -25,6 +25,9 @@ internal sealed class FakeFpctl
 
     public volatile string? FailWith;
 
+    /// <summary>Runs while the helper is at work on a "signal".</summary>
+    public volatile Action? OnSignal;
+
     public FileProviderControl Control() => new(Helper, Run);
 
     public int Count(string command) => Calls.Count(c => c.Arguments[0] == command);
@@ -53,6 +56,7 @@ internal sealed class FakeFpctl
             case "signal" or "url" or "remove-domain" when !DomainExists:
                 return new ProcessResult(3, $$"""{"error":"no domain {{arguments[1]}}","ok":false}""" + "\n", "");
             case "signal":
+                OnSignal?.Invoke();
                 return Ok($$"""{"id":"{{arguments[1]}}","ok":true}""");
             case "url":
                 return Ok($$"""{"id":"{{arguments[1]}}","ok":true,"url":"{{Url}}"}""");
@@ -227,6 +231,30 @@ public sealed class FileProviderTests
         Assert.Contains(fake.Calls, c => c.Arguments.SequenceEqual(["remove-domain", key]));
         Assert.Equal("clear-account", fake.Calls.Last().Arguments[0]);
         Assert.False(SettingsService.Get().Account.IsSignedIn);
+    }
+
+    [Fact]
+    public async Task A_kick_while_Finder_is_being_signalled_is_not_lost()
+    {
+        using var data = new TestData();
+        var server = new FakeDriveServer();
+        var fake = new FakeFpctl { UserEnabled = true };
+        await SignInAsync(server, fake);
+        SyncService.Start();
+        await WaitAsync(() => SyncService.Status.State == SyncState.UpToDate, "up to date");
+
+        // "Jetzt abgleichen" just while the change of somebody else is handed to Finder: it asks once more afterwards
+        var signals = fake.Count("signal");
+        var kicked = 0;
+        fake.OnSignal = () =>
+        {
+            if (Interlocked.Exchange(ref kicked, 1) == 0)
+            {
+                SyncService.Kick();
+            }
+        };
+        server.AddFile("Neu.txt", "von woanders");
+        await WaitAsync(() => fake.Count("signal") >= signals + 2, "the change and the kick signal");
     }
 
     [Fact]
