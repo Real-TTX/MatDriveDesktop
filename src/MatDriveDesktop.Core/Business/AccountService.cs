@@ -273,7 +273,7 @@ public static class AccountService
         FileProviderMode.SignOut(account); // macOS with the File Provider: the domain and account.json go
         ShellIntegration.Unregister(); // Windows: MatDrive leaves the Explorer's context menu
         FolderCache.Clear(); // the listings of the "Dateien" page belong to the account
-        if (account.Kind == ServerKind.MatCloud && account.IsSignedIn && ReadSecret(account) is { } token)
+        if (account.Kind == ServerKind.MatCloud && account.IsSignedIn && await Task.Run(() => ReadSecret(account)) is { } token)
         {
             try
             {
@@ -307,9 +307,20 @@ public static class AccountService
         Log.Info("Signed out");
     }
 
-    /// <summary>The client of the files for the account (null when not signed in or the secret is gone).</summary>
+    /// <summary>Linux: this computer is signed in, but the keyring with its sign-in is closed (a computer that signs in without a password).</summary>
+    internal static bool IsLocked(AccountSettings account) => account.IsSignedIn && TokenStore.IsLocked(SecretPrefix + account.Key);
+
+    internal static string KeyringLocked => T("Schlüsselbund gesperrt – zum Entsperren die App neu starten", "Keyring locked – restart the app to unlock it");
+
+    /// <summary>The client of the files for the account (null when not signed in, or the secret is gone or <see cref="IsLocked"/>).</summary>
     public static DriveClient? CreateClient(AccountSettings account)
     {
+        if (IsLocked(account))
+        {
+            _ = TokenStore.UnlockAsync(SecretPrefix + account.Key); // the desktop asks for the password of the keyring; nobody waits for the answer here
+            return null;
+        }
+
         if (!account.IsSignedIn || ReadSecret(account) is not { } secret)
         {
             return null;

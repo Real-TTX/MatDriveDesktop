@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using MatDriveDesktop.Core.Drive;
 using MatDriveDesktop.Core.Infrastructure;
 using MatDriveDesktop.Core.Models;
@@ -21,6 +22,7 @@ public static class SyncService
     private static AppFiles? _appFiles;
     private static Timer? _resumeTimer;
     private static Timer? _releaseTimer;
+    private static bool _waitsForKeyring;
     private static int _releasing;
     private static bool _settingsHooked;
 
@@ -67,6 +69,11 @@ public static class SyncService
             if (SetupService.IsRequired(account))
             {
                 return new SyncStatus(SyncState.SetupRequired, SetupService.NotCompletedMessage);
+            }
+
+            if (_waitsForKeyring && account is { IsSignedIn: true, IsExpired: false })
+            {
+                return new SyncStatus(SyncState.Offline, AccountService.KeyringLocked);
             }
 
             return account.IsSignedIn && account.IsExpired
@@ -137,6 +144,12 @@ public static class SyncService
             }
 
             Raise(Status);
+            return;
+        }
+
+        if (OperatingSystem.IsLinux() && AccountService.IsLocked(account))
+        {
+            StartWhenKeyringIsOpen();
             return;
         }
 
@@ -215,6 +228,34 @@ public static class SyncService
             ShellIntegration.Apply(ShellIntegration.ShouldRegister(OperatingSystem.IsWindows(), settings.Integration, engineRuns: true) ? replica.Root : null);
             Log.Info($"Sync started in {replica.Root}");
         }
+    }
+
+    /// <summary>The desktop asks for the password of its keyring; the window goes on meanwhile, and the sync starts by itself when that is open.</summary>
+    [SupportedOSPlatform("linux")]
+    private static void StartWhenKeyringIsOpen()
+    {
+        lock (Gate)
+        {
+            if (_waitsForKeyring)
+            {
+                return;
+            }
+
+            _waitsForKeyring = true;
+        }
+
+        Log.Info("The keyring is closed: the sync starts when it is open");
+        Raise(Status);
+        _ = Task.Run(async () =>
+        {
+            if (!await LinuxApp.WaitForKeyringAsync(CancellationToken.None))
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5)); // opened just now
+            }
+
+            _waitsForKeyring = false;
+            Start();
+        });
     }
 
     /// <summary>How often the switch to a plain folder looks whether every file that was only online is here now.</summary>

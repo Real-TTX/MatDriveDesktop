@@ -943,7 +943,7 @@ public static class FilesService
             throw new BusinessException(T("Nicht angemeldet – bitte erst anmelden.", "Not signed in – please sign in first."));
         }
 
-        return AccountService.CreateClient(account) ?? throw new BusinessException(T("Die Anmeldung ist nicht mehr da – bitte neu anmelden.", "The sign-in is gone – please sign in again."));
+        return AccountService.CreateClient(account) ?? throw new BusinessException(AccountService.IsLocked(account) ? AccountService.KeyringLocked : T("Die Anmeldung ist nicht mehr da – bitte neu anmelden.", "The sign-in is gone – please sign in again."));
     }
 
     /// <summary>

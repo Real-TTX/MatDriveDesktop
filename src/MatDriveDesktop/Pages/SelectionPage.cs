@@ -112,7 +112,7 @@ public sealed class SelectionPage : UserControl, IDrivePage
         {
             _tree.Clear();
             _card.IsVisible = false;
-            _empty.Text = T("Nach der Anmeldung stehen hier die Ordner deines Drives.", "After you sign in, the folders of your drive show here.");
+            _empty.Text = account.IsSignedIn ? SyncService.Status.Message : T("Nach der Anmeldung stehen hier die Ordner deines Drives.", "After you sign in, the folders of your drive show here.");
             _empty.IsVisible = true;
             UpdateApply();
             return;
