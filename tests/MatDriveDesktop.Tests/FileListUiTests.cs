@@ -14,6 +14,7 @@ using MatDriveDesktop.Core.Models;
 using MatDriveDesktop.Core.Platform;
 using MatDriveDesktop.Pages;
 using Xunit.Abstractions;
+using static MatDriveDesktop.Tests.UiLoop;
 using static MatDriveDesktop.Tests.UiTests;
 
 namespace MatDriveDesktop.Tests;
@@ -77,8 +78,7 @@ public sealed class FileListUiTests(ITestOutputHelper output)
     private static object? Resource(Control control, string key) => control.TryFindResource(key, control.ActualThemeVariant, out var value) ? value : null;
 
     /// <summary>
-    /// Waits for a condition while the dispatcher runs its timers and the window its animation frames (a test that blocks the thread – <see cref="UiTests.Pump"/> –
-    /// stops both).
+    /// Waits for a condition while the dispatcher runs its timers and the window its animation frames (<see cref="UiTests.Pump"/> draws none).
     /// </summary>
     private static async Task UntilAsync(Func<bool> condition, int seconds = 10)
     {

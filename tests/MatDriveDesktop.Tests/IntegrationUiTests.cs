@@ -3,6 +3,7 @@ using MatDriveDesktop.Core.Business;
 using MatDriveDesktop.Core.Models;
 using MatDriveDesktop.Core.Sync;
 using MatDriveDesktop.Setup;
+using static MatDriveDesktop.Tests.UiLoop;
 using static MatDriveDesktop.Tests.UiTests;
 
 namespace MatDriveDesktop.Tests;

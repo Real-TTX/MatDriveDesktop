@@ -216,6 +216,11 @@ plain folder `~/MatDrive` with this engine. Never edit `macos/` Swift code from 
   conversion of a full-sync folder, "Alle Dateien herunterladen" and the release at sign-out, Explorer → Normaler Ordner (what was only online downloaded
   first, then released) → Explorer → Nur in der App – run it locally after touching `PlaceholderReplica`).
   `MATDRIVE_SCREENSHOTS=<folder>` keeps screenshots of the UI tests.
+- **UI tests** (`[AvaloniaFact]`) run on the UI thread, so the app goes on only when the test lets it: through `Settle`, `WaitUntil` and `RunFor` of `UiLoop`
+  (`using static MatDriveDesktop.Tests.UiLoop;`), never through a pump of their own. `Dispatcher.RunJobs` looks at the timers only after a job it ran: in a
+  window at rest no `DispatcherTimer` fired. `TestData` begins and ends every test: it waits until the app of the UI test before is gone, and closes the windows
+  a test left (`UiTestApp`; `UiTestAppTests` holds both). Every step that runs tests has `timeout-minutes` and `--blame-hang-timeout` (`WorkflowTests`): a test
+  that hangs is named and ends the job.
 - **End-to-end check** (`LiveServerTests`, skipped unless `MATDRIVE_E2E_URL`, `MATDRIVE_E2E_EMAIL`, `MATDRIVE_E2E_PASSWORD` (an app password or the account's
   password) and for the browser sign-in `MATDRIVE_E2E_ACCOUNT_PASSWORD` are set): two engines against a real standalone MatDrive in a folder of their own
   (selective sync keeps the rest of the account away), the wait as push, the browser sign-in confirmed on `/Account/Apps/Link`. Never against Docker Desktop on the

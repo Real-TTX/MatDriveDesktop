@@ -9,19 +9,9 @@ using MatDriveDesktop.Core.Business;
 using MatDriveDesktop.Core.Infrastructure;
 using MatDriveDesktop.Core.Sync;
 using MatDriveDesktop.Pages;
-
-[assembly: AvaloniaTestApplication(typeof(MatDriveDesktop.Tests.UiTestApp))]
+using static MatDriveDesktop.Tests.UiLoop;
 
 namespace MatDriveDesktop.Tests;
-
-/// <summary>The real app (App.axaml, themes, pages) rendered headless with Skia: real pixels, no screen needed.</summary>
-public static class UiTestApp
-{
-    public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>()
-            .UseSkia()
-            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
-}
 
 /// <summary>
 /// The main window driven like a person would (the pages and their keys, the selection of folders, the question of the mass-delete guard, the sign-in when nobody is
@@ -186,7 +176,7 @@ public sealed class UiTests
         {
             Assert.True(DateTime.UtcNow < until, "the domain is not added");
             Dispatcher.UIThread.RunJobs();
-            Thread.Sleep(20);
+            RunFor(TimeSpan.FromMilliseconds(20));
         }
 
         var window = Open();
@@ -523,7 +513,7 @@ public sealed class UiTests
         {
             Assert.True(DateTime.UtcNow < until, "the task did not end in time");
             Dispatcher.UIThread.RunJobs();
-            Thread.Sleep(5);
+            RunFor(TimeSpan.FromMilliseconds(5));
         }
 
         Dispatcher.UIThread.RunJobs();
@@ -538,7 +528,7 @@ public sealed class UiTests
         {
             Assert.True(DateTime.UtcNow < until, "the condition did not come true in time");
             Dispatcher.UIThread.RunJobs();
-            Thread.Sleep(5);
+            RunFor(TimeSpan.FromMilliseconds(5));
         }
     }
 
@@ -573,19 +563,6 @@ public sealed class UiTests
         window.Height = height;
         Settle(window);
         return window;
-    }
-
-    internal static void Settle(Window window, bool waitLonger = false)
-    {
-        for (var round = 0; round < (waitLonger ? 30 : 8); round++)
-        {
-            Dispatcher.UIThread.RunJobs();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Thread.Sleep(waitLonger ? 30 : 15);
-        }
-
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
     }
 
     internal static void Save(Window window, string name)
