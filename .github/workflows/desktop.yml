@@ -120,7 +120,8 @@ jobs:
       # The sync engine against an in-memory /api/v1/drive (two computers, real folders in the temp folder), the accounts and the UI rendered headless.
 
       - name: Test
-        run: dotnet test tests/MatDriveDesktop.Tests/MatDriveDesktop.Tests.csproj -c Release --no-build --logger GitHubActions
+        timeout-minutes: 25
+        run: dotnet test tests/MatDriveDesktop.Tests/MatDriveDesktop.Tests.csproj -c Release --no-build --logger GitHubActions --blame-hang-timeout 8m
         env:
           MATDRIVE_SCREENSHOTS: ${{ github.workspace }}/screenshots
 
@@ -182,7 +183,8 @@ jobs:
 
       # The same tests as on Windows, here with the macOS defaults (case-insensitive APFS, Keychain and LaunchAgent replaced by the tests).
       - name: Test
-        run: dotnet test tests/MatDriveDesktop.Tests/MatDriveDesktop.Tests.csproj -c Release --no-build --logger GitHubActions
+        timeout-minutes: 25
+        run: dotnet test tests/MatDriveDesktop.Tests/MatDriveDesktop.Tests.csproj -c Release --no-build --logger GitHubActions --blame-hang-timeout 8m
         env:
           MATDRIVE_SCREENSHOTS: ${{ github.workspace }}/screenshots
 
@@ -229,7 +231,8 @@ jobs:
 
       # The same tests as on Windows, here on Linux.
       - name: Test
-        run: dotnet test tests/MatDriveDesktop.Tests/MatDriveDesktop.Tests.csproj -c Release --no-build --logger GitHubActions
+        timeout-minutes: 25
+        run: dotnet test tests/MatDriveDesktop.Tests/MatDriveDesktop.Tests.csproj -c Release --no-build --logger GitHubActions --blame-hang-timeout 8m
         env:
           MATDRIVE_SCREENSHOTS: ${{ github.workspace }}/screenshots
 
