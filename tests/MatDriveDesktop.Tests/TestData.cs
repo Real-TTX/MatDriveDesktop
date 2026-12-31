@@ -19,6 +19,7 @@ internal sealed class TestData : IDisposable
 {
     public TestData()
     {
+        UiTestApp.BeginTest();
         Folder = Path.Combine(Path.GetTempPath(), "matdrive-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Folder);
         AppPaths.UseDirectoryForTests(Path.Combine(Folder, "data"));
@@ -68,6 +69,18 @@ internal sealed class TestData : IDisposable
     }
 
     public void Dispose()
+    {
+        try
+        {
+            UiTestApp.CloseWindows();
+        }
+        finally
+        {
+            Restore();
+        }
+    }
+
+    private void Restore()
     {
         SyncService.StopAsync().GetAwaiter().GetResult();
         FileProviderMode.ControlForTests = null;

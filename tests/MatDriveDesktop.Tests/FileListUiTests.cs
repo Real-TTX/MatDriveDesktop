@@ -14,6 +14,7 @@ using MatDriveDesktop.Core.Models;
 using MatDriveDesktop.Core.Platform;
 using MatDriveDesktop.Pages;
 using Xunit.Abstractions;
+using static MatDriveDesktop.Tests.UiLoop;
 using static MatDriveDesktop.Tests.UiTests;
 
 namespace MatDriveDesktop.Tests;
@@ -77,8 +78,7 @@ public sealed class FileListUiTests(ITestOutputHelper output)
     private static object? Resource(Control control, string key) => control.TryFindResource(key, control.ActualThemeVariant, out var value) ? value : null;
 
     /// <summary>
-    /// Waits for a condition while the dispatcher runs its timers and the window its animation frames (a test that blocks the thread – <see cref="UiTests.Pump"/> –
-    /// stops both).
+    /// Waits for a condition while the dispatcher runs its timers and the window its animation frames (<see cref="UiTests.Pump"/> draws none).
     /// </summary>
     private static async Task UntilAsync(Func<bool> condition, int seconds = 10)
     {
@@ -451,8 +451,6 @@ public sealed class FileListUiTests(ITestOutputHelper output)
         Save(window, "FileList-Snackbar");
 
         // moved with "Rückgängig": clickable while shown, the list still in its place
-        // long enough that a slow runner (the macOS CI) still sees it after the paste and the layout pass, short enough to watch it go
-        page.Snackbar.Duration = TimeSpan.FromSeconds(3);
         var ziel = page.Rows.Single(r => r.Item.Name == "Ziel");
         WaitFor(page.Navigate(ziel.Item.Id));
         page.FocusList();
@@ -463,7 +461,9 @@ public sealed class FileListUiTests(ITestOutputHelper output)
         Assert.True(page.Snackbar.ActionButton.IsVisible);
         Assert.Equal(top, page.Table.Bounds.Y);
 
-        // it fades after its time and goes; the list never moved
+        // it fades after its time and goes; the list never moved (a short time only now: a busy runner needed longer than that for the checks above)
+        page.Snackbar.Duration = TimeSpan.FromMilliseconds(300);
+        page.Snackbar.Show(page.Snackbar.Text!, InfoSeverity.Success);
         await UntilAsync(() => !page.Snackbar.IsVisible, seconds: 20);
         Assert.Null(page.Snackbar.Text);
         Assert.Equal(top, page.Table.Bounds.Y);

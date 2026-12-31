@@ -13,6 +13,7 @@ using MatDriveDesktop.Core.Models;
 using MatDriveDesktop.Core.Sync;
 using MatDriveDesktop.Dialogs;
 using MatDriveDesktop.Pages;
+using static MatDriveDesktop.Tests.UiLoop;
 using static MatDriveDesktop.Tests.UiTests;
 
 namespace MatDriveDesktop.Tests;
